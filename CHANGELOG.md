@@ -53,3 +53,17 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Justificación**: Aunque mapear entre modelos de dominio puro y entidades de base de datos introduce cierta redundancia y duplicación de código inicial, este desacoplamiento es indispensable en Arquitectura Hexagonal. Garantiza que las reglas y políticas de negocio queden blindadas frente a cambios de infraestructura (como migrar de SQL/JPA a un almacén NoSQL o cambiar de framework web). Además, permite ejecutar pruebas unitarias a una velocidad extraordinaria de milisegundos sin levantar ningún contexto de Spring, acelerando radicalmente el bucle de feedback del desarrollo.
 
 ---
+
+## [Commit 5] build: inicializar Postgres en docker-compose
+
+*   **Descripción**: Inicialización e integración del motor de persistencia relacional PostgreSQL 16 utilizando una imagen liviana basada en Alpine en el entorno de Docker Compose, preparando la infraestructura local para la futura persistencia de datos.
+*   **Decisiones de Diseño**:
+    *   **Persistencia Local**: Se define un volumen nombrado de Docker (`postgres_data`) para asegurar que la información persista a través de reinicios del entorno.
+    *   **Arranque Secuencial**: Se configura un healthcheck nativo usando `pg_isready` en `postgres-db`. La aplicación (`notification-service`) depende de este healthcheck para iniciar de forma segura solo cuando la base de datos esté lista.
+    *   **Límites de Recursos**: Se limitan los recursos de Postgres (`deploy.resources.limits.memory: 256M`) para garantizar un stack local liviano y eficiente.
+*   **Trade-off (PostgreSQL Local vs Base de Datos en Memoria [H2])**:
+    *   **Alternativas evaluadas**: Postgres en Docker Compose vs. H2/Embedded Database en memoria.
+    *   **Decisión**: PostgreSQL 16 (Alpine) en Docker Compose.
+    *   **Justificación**: Aunque una base de datos en memoria como H2 requiere configuración cero en infraestructura y acelera las pruebas rápidas de humo, introduce una brecha peligrosa respecto a producción. Utilizar PostgreSQL en Docker Compose desde el día cero garantiza paridad entre entornos de desarrollo y productivos (Dev/Prod Parity, siguiendo los principios de 12-Factor App). Esto neutraliza de raíz sorpresas habituales de última hora relacionadas con dialectos SQL incompatibles, comportamientos específicos de motores de transaccionalidad, bloqueos concurrentes o diferencias en la persistencia de tipos complejos (como JSONB o UUIDs). El coste marginal de orquestación local se anula por completo gracias al uso de imágenes ultra livianas basadas en Alpine.
+
+---

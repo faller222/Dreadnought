@@ -37,7 +37,9 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
     docker-compose down
     ```
 
-## Precondiciones
+## 🛠️ Stack Tecnológico e Infraestructura
+
+### Precondiciones
 
 Para compilar, ejecutar y testear este servicio de forma local, se requieren las siguientes herramientas instaladas en el sistema operativo:
 
@@ -45,6 +47,32 @@ Para compilar, ejecutar y testear este servicio de forma local, se requieren las
 *   **Maven 3.9+**: Gestor de dependencias y herramienta de automatización de ciclo de vida del build.
 *   **Docker & Docker Compose**: Necesario para levantar la base de datos de persistencia.
 
+### Base de Datos de Persistencia (PostgreSQL)
+
+Para interactuar con la base de datos de persistencia local levantada a través de Docker Compose, utiliza los siguientes datos de conexión:
+
+*   **Motor**: PostgreSQL 16
+*   **Host**: `localhost` (o `postgres-db` dentro de la red del contenedor)
+*   **Puerto**: `5432`
+*   **Base de datos**: `notification_db`
+*   **Usuario**: `postgres`
+*   **Contraseña**: `postgres`
+
+#### Conexión local rápida
+
+Si tienes instalado `psql` en tu máquina local, puedes conectarte directamente ejecutando:
+
+```bash
+psql -h localhost -U postgres -d notification_db
+```
+
+O directamente a través del contenedor de Docker en ejecución:
+
+```bash
+docker exec -it postgres-db psql -U postgres -d notification_db
+```
+
 ## Credenciales de prueba
 
-Pendientes: se documentarán al incorporar cada componente (PostgreSQL, RabbitMQ, API Key).
+*   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
+*   Pendientes: RabbitMQ y API Key (se documentan al incorporar cada componente).
