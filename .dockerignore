@@ -1,0 +1,15 @@
+# Todo lo que no necesita el build multistage: reduce el contexto enviado al daemon
+target/
+.git/
+.gitignore
+.idea/
+*.iml
+
+# Documentación y clientes de prueba locales
+*.md
+requests.http
+requests.sh
+
+# Artefactos de entorno
+.DS_Store
+*.log
