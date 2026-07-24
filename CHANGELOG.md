@@ -37,3 +37,19 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
         *   Se seleccionó `eclipse-temurin:21-jre-alpine` por su tamaño extremadamente reducido (~180MB vs >300MB de Debian). El trade-off asumido es la dependencia de `musl libc` en Alpine en lugar de `glibc`. Si en el futuro se requieren integraciones con librerías que dependan de binarios nativos no compatibles con `musl`, se evaluará la migración a una imagen base de Debian-slim.
 
 ---
+
+## [Commit 4] feat: definir modelo de dominio hexagonal para Notificaciones
+
+*   **Descripción**: Definición e implementación del modelo de negocio puro (core de dominio) para las notificaciones, estableciendo las entidades y enums fundamentales libres de dependencias tecnológicas.
+*   **Decisiones de Diseño**:
+    *   **Aislamiento Total del Core**: Se prohíbe explícitamente el uso de cualquier anotación de Spring, JPA, Lombok o Jackson en el paquete `uy.com.faller.domain.model` para garantizar la adherencia estricta a la Arquitectura Hexagonal y DDD. El dominio es Java 21 puro.
+    *   **Protección de Invariantes**: La entidad `Notification` es auto-validable y protege activamente sus reglas de negocio al momento de la instanciación a través de un constructor robusto y validaciones explícitas de precondiciones, impidiendo la existencia de un objeto en estado inconsistente.
+    *   **Inmutabilidad Defensiva**: Se diseñó `Notification` como una entidad con campos finales. La colección de metadatos (`metadata`) se expone y almacena utilizando mapas inmutables (`Map.copyOf`) para neutralizar cualquier efecto secundario o mutación de estado fuera de las fronteras de la entidad.
+    *   **Identidad Fuerte**: Se seleccionó el tipo `UUID` sobre `String` para el identificador único con el objetivo de reforzar el tipado fuerte y la robustez técnica en el core del dominio.
+    *   **`toString` sin datos personales**: omite destinatario y cuerpo. Un `toString` acaba en logs y en mensajes de excepción sin que nadie lo decida explícitamente; el identificador alcanza para recuperar el registro completo cuando hace falta.
+*   **Trade-off (Independencia Tecnológica vs Duplicación de Código)**:
+    *   **Alternativas evaluadas**: Usar el modelo de dominio directamente como entidad de persistencia (anotado con JPA/Lombok/Jackson) vs Aislar el dominio puro y utilizar patrones de mapeo (Mappers/DTOs/Persistable Entities) en los adaptadores.
+    *   **Decisión**: Aislamiento estricto del dominio puro sin dependencias.
+    *   **Justificación**: Aunque mapear entre modelos de dominio puro y entidades de base de datos introduce cierta redundancia y duplicación de código inicial, este desacoplamiento es indispensable en Arquitectura Hexagonal. Garantiza que las reglas y políticas de negocio queden blindadas frente a cambios de infraestructura (como migrar de SQL/JPA a un almacén NoSQL o cambiar de framework web). Además, permite ejecutar pruebas unitarias a una velocidad extraordinaria de milisegundos sin levantar ningún contexto de Spring, acelerando radicalmente el bucle de feedback del desarrollo.
+
+---
