@@ -1,0 +1,42 @@
+# Java & Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+*.rar
+*.db
+*.log
+*.tmp
+*.bak
+*.swp
+dependency-reduced-pom.xml
+.mvn/wrapper/maven-wrapper.jar
+.mvn/
+mvnw
+mvnw.cmd
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Eclipse
+.apt_generated/
+.classpath
+.project
+.settings/
+.factorypath
+
+# VSCode
+.vscode/
+
+# Common OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+.Spotlight-V100
+.Trashes
