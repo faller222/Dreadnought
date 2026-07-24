@@ -5,8 +5,9 @@
 # ==============================================================================
 # Este archivo contiene ejemplos prácticos de llamadas cURL para interactuar con
 # el adaptador de entrada REST del servicio de notificaciones.
-# Se detallan casos de éxito (202), error de autenticación (401), canal no soportado (400)
-# y fallos de validación (400). Por ahora solo el canal LOG está implementado.
+# Se detallan casos de éxito (202), consulta GET (200/404), error de autenticación (401),
+# canal no soportado (400) y fallos de validación (400). Por ahora solo el canal LOG
+# está implementado.
 # ==============================================================================
 
 # Configuración base de la API
@@ -20,10 +21,10 @@ echo "==========================================================================
 
 # ------------------------------------------------------------------------------
 # CASO 1: Envío exitoso de una notificación (Con API Key válida y payload correcto)
-# Expectativa: HTTP 202 Accepted.
+# Expectativa: HTTP 202 Accepted con body { id, status, ... }.
 # ------------------------------------------------------------------------------
 echo -e "\n\033[1m[CASO 1] Enviar notificación válida con API Key válida (canal LOG)...\033[0m\n"
-curl -i -X POST "${API_URL}" \
+CREATE_RESPONSE=$(curl -s -i -X POST "${API_URL}" \
   -H "X-API-KEY: ${API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -36,7 +37,21 @@ curl -i -X POST "${API_URL}" \
       "userId": "98765",
       "environment": "production"
     }
-  }'
+  }')
+echo "${CREATE_RESPONSE}"
+NOTIFICATION_ID=$(echo "${CREATE_RESPONSE}" | awk 'BEGIN{body=0} /^\{/{body=1} body{print}' | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+
+# ------------------------------------------------------------------------------
+# CASO 1b: Consulta de estado por notificationId
+# Expectativa: HTTP 200 con el recurso y su status (PENDING/SENT/FAILED).
+# ------------------------------------------------------------------------------
+echo -e "\n\033[1m[CASO 1b] Consultar estado de la notificación creada...\033[0m\n"
+if [ -n "${NOTIFICATION_ID}" ]; then
+  curl -i -X GET "${API_URL}/${NOTIFICATION_ID}" \
+    -H "X-API-KEY: ${API_KEY}"
+else
+  echo "No se pudo extraer notificationId del body del CASO 1; omitiendo CASO 1b."
+fi
 
 # ------------------------------------------------------------------------------
 # CASO 2: Error de Autenticación - Sin API Key en las cabeceras

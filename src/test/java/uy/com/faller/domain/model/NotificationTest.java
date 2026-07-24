@@ -6,11 +6,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 class NotificationTest {
 
@@ -130,6 +132,52 @@ class NotificationTest {
         .hasMessageContaining("El cuerpo (body) no puede ser nulo ni estar vacío");
     }
 
+    @Test
+    @DisplayName("withStatus debe derivar una copia con el nuevo estado sin alterar el resto")
+    void shouldDeriveCopyWithNewStatus() {
+        Notification pending = Notification.create(
+                "user@example.com", Channel.LOG, "Subject", "Body", Priority.HIGH, Map.of("key1", "value1")
+        );
+
+        Notification sent = pending.withStatus(NotificationStatus.SENT);
+
+        assertThat(sent.getStatus()).isEqualTo(NotificationStatus.SENT);
+        assertThat(pending.getStatus()).isEqualTo(NotificationStatus.PENDING);
+        assertThat(sent.getId()).isEqualTo(pending.getId());
+        assertThat(sent.getMetadata()).isEqualTo(pending.getMetadata());
+    }
+
+    @Test
+    @DisplayName("withFailure debe registrar la causa en auditoría sin contaminar la metadata del cliente")
+    void shouldRecordFailureInAuditMetadataOnly() {
+        Instant failedAt = Instant.parse("2026-07-25T12:00:00Z");
+        Notification pending = Notification.create(
+                "user@example.com", Channel.EMAIL, "Subject", "Body", Priority.MEDIUM, Map.of("userId", "42")
+        );
+
+        Notification failed = pending.withFailure("SMTP no disponible", failedAt);
+
+        assertThat(failed.getStatus()).isEqualTo(NotificationStatus.FAILED);
+        assertThat(failed.getAuditMetadata())
+                .containsEntry("error_reason", "SMTP no disponible")
+                .containsEntry("failed_at", "2026-07-25T12:00:00Z");
+        assertThat(failed.getMetadata()).containsOnly(entry("userId", "42"));
+        assertThat(pending.getAuditMetadata()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    @DisplayName("withFailure debe exigir una causa concreta del fallo")
+    void shouldRejectBlankFailureReason(String invalidReason) {
+        Notification pending = Notification.create(
+                "user@example.com", Channel.LOG, "Subject", "Body", Priority.MEDIUM, Map.of()
+        );
+
+        assertThatThrownBy(() -> pending.withFailure(invalidReason, Instant.now()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("La causa del fallo (errorReason) no puede ser nula ni estar vacía");
+    }
 
     @Test
     @DisplayName("toString no debe exponer datos personales, porque termina en logs y excepciones")

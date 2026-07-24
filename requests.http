@@ -4,10 +4,11 @@
 ### Variables de entorno locales (ajustar API Key si se redefine en application.properties)
 @baseUrl = http://localhost:8080
 @apiKey = dreadnought-secret-key-2026
+@notificationId = 00000000-0000-0000-0000-000000000001
 
 ### ------------------------------------------------------------------------------
 ### 1) POST - Crear notificación canal LOG
-### Expectativa: HTTP 202 Accepted
+### Expectativa: HTTP 202 Accepted con { id, status: PENDING, ... }
 ### ------------------------------------------------------------------------------
 POST {{baseUrl}}/api/v1/notifications
 X-API-KEY: {{apiKey}}
@@ -26,7 +27,15 @@ Content-Type: application/json
 }
 
 ### ------------------------------------------------------------------------------
-### 2) POST - Sin API Key
+### 2) GET - Consultar notificación por ID
+### Reemplazar @notificationId con el UUID devuelto por el POST (202).
+### Expectativa: HTTP 200 con el recurso, o HTTP 404 si no existe.
+### ------------------------------------------------------------------------------
+GET {{baseUrl}}/api/v1/notifications/{{notificationId}}
+X-API-KEY: {{apiKey}}
+
+### ------------------------------------------------------------------------------
+### 3) POST - Sin API Key
 ### Expectativa: HTTP 401 Unauthorized
 ### ------------------------------------------------------------------------------
 POST {{baseUrl}}/api/v1/notifications
@@ -41,7 +50,7 @@ Content-Type: application/json
 }
 
 ### ------------------------------------------------------------------------------
-### 3) POST - Canal EMAIL aún no soportado
+### 4) POST - Canal EMAIL aún no soportado
 ### Expectativa: HTTP 400 Bad Request
 ### ------------------------------------------------------------------------------
 POST {{baseUrl}}/api/v1/notifications

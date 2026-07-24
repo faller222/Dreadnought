@@ -22,7 +22,6 @@ mvnw.cmd
 *.iml
 *.iws
 *.ipr
-out/
 
 # Eclipse
 .apt_generated/

@@ -29,7 +29,7 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
 
 4.  **Acceder a la aplicación**:
     La aplicación estará disponible y expuesta en el puerto local `8080`:
-    *   Health Check o endpoints (según se implementen): `http://localhost:8080/`
+    *   API: `http://localhost:8080/api/v1/notifications`
 
 5.  **Detener el servicio**:
     Para apagar el contenedor y limpiar los recursos asociados:
@@ -82,6 +82,23 @@ Para interactuar y monitorear el broker de mensajería asíncrona local levantad
 *   **Usuario**: `guest`
 *   **Contraseña**: `guest`
 
+#### Topología y mensajes muertos
+
+| Recurso | Nombre | Rol |
+| --- | --- | --- |
+| Exchange | `notification.exchange` | Topic, recibe los eventos publicados tras el commit |
+| Cola | `notification.queue` | Cola de trabajo que consume el servicio |
+| Exchange de descarte | `notification.dlx` | Directo, destino de los mensajes rechazados |
+| Cola de descarte | `notification.queue.dlq` | Estacionamiento, sin consumidor |
+
+Un mensaje que el consumidor no puede procesar nunca se descarta hacia `notification.dlx` y queda estacionado en `notification.queue.dlq` para inspección manual.
+
+> **Al actualizar un entorno ya existente hay que arrancar con volúmenes limpios**:
+> ```bash
+> docker compose down -v && docker compose up --build -d
+> ```
+> `notification.queue` se declara con argumentos de descarte, y RabbitMQ rechaza redeclarar una cola durable con argumentos distintos (`PRECONDITION_FAILED`).
+
 ## 🧪 Ejecución de Pruebas
 
 El proyecto cuenta con una estrategia de pruebas robusta dividida en dos niveles para maximizar tanto la rapidez en el desarrollo como la fiabilidad de la integración con la infraestructura.
@@ -127,6 +144,59 @@ Validan la interacción de los adaptadores con la infraestructura real de persis
       APP_SECURITY_API_KEY=mi-clave docker compose up -d
       ```
     *   El valor por defecto existe solo para poder levantar el proyecto sin configuración previa. Está en el repositorio, así que hay que decirlo sin adornos: **no es un secreto protegido**, y en un despliegue real la clave se inyecta desde el entorno o desde un gestor de secretos.
-*   Script de ejemplo: `./requests.sh` (casos 202 / 401 / 400)
+*   Script de ejemplo: `./requests.sh` (casos 202 / 401 / 400 / GET de estado)
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
 *   **RabbitMQ**: usuario `guest` / contraseña `guest` (AMQP `5672`, Management UI `http://localhost:15672/`)
+
+## API rápida
+
+Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Por ahora solo el canal `LOG` está habilitado en el ingreso.
+
+```bash
+# Crear (202 + id)
+curl -s -X POST "http://localhost:8080/api/v1/notifications" \
+  -H "X-API-KEY: dreadnought-secret-key-2026" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "recipient": "john.doe@example.com",
+    "channel": "LOG",
+    "subject": "Registro Exitoso",
+    "body": "Hola John",
+    "priority": "HIGH"
+  }'
+
+# Consultar estado
+curl -s "http://localhost:8080/api/v1/notifications/<notificationId>" \
+  -H "X-API-KEY: dreadnought-secret-key-2026"
+```
+
+### Metadatos: qué es del cliente y qué es del sistema
+
+El campo `metadata` del payload es del cliente y solo del cliente: se persiste tal cual y se devuelve tal cual en el `GET`. El rastro de auditoría del sistema (causa e instante de un fallo de despacho) vive en una columna aparte, `audit_metadata`, y **no** se expone por la API.
+
+Están separados por dos motivos concretos. Si compartieran un único mapa, quien consume la API podría enviar las mismas claves que usa el sistema y falsificar el rastro de auditoría; y el mensaje de la excepción interna que causó el fallo viajaría de vuelta en la respuesta HTTP, filtrando detalles de infraestructura a quien no tiene por qué verlos.
+
+## Decisiones de diseño (resumen)
+
+*   Arquitectura hexagonal: modelo de dominio puro; adaptadores web/JPA/Rabbit en el borde.
+*   Autenticación por API Key para integraciones server-to-server (sin IdP en esta fase).
+*   Persistencia en PostgreSQL + encolado en RabbitMQ tras el commit de la transacción de aceptación.
+*   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
+*   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
+
+## Trade-offs y limitaciones
+
+Resumen ejecutivo. El detalle de alternativas descartadas y justificación está en [`CHANGELOG.md`](CHANGELOG.md).
+
+*   **Async sin XA / sin Outbox**: se responde `202` tras persistir; la publicación en Rabbit reintenta en background. Si el broker cae de forma prolongada, la notificación puede quedar `FAILED` y requiere reproceso (ver trabajo a futuro).
+*   **Hexagonal pragmático**: `@Transactional` / eventos Spring en application services; el modelo (`domain.model`) se mantiene libre de framework.
+*   **Un solo canal de despacho (`LOG`)**: `EMAIL` y `SERVICE` se rechazan en validación hasta implementar sus procesadores.
+*   **`priority` se persiste** pero aún no altera el orden de las colas.
+
+## Trabajo a futuro
+
+Funcionalidades fuera del alcance actual del servicio, a evaluar según prioridad de negocio:
+
+*   **Canal EMAIL** (y/o SERVICE): segundo canal de despacho exigido por el enunciado, con SMTP de prueba.
+*   **Job de reproceso de notificaciones `FAILED`**: Scheduler que reintente publicar en RabbitMQ las notificaciones marcadas como `FAILED` por fallo de ingreso al broker (por ejemplo, tras una ventana de indisponibilidad prolongada de RabbitMQ).
+*   **Observabilidad operativa**: Dashboard, métricas o alertas sobre volumen de `PENDING`/`FAILED`, latencia de encolado y tasas de reintento — la forma concreta (Management UI de Rabbit, Grafana, panel propio, etc.) queda a criterio del negocio.

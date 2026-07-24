@@ -8,12 +8,15 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import uy.com.faller.adapters.in.web.dto.NotificationRequest;
+import uy.com.faller.adapters.in.web.dto.NotificationResponse;
 import uy.com.faller.config.AbstractIntegrationTest;
 import uy.com.faller.config.exception.ErrorResponse;
 import uy.com.faller.domain.model.Channel;
+import uy.com.faller.domain.model.NotificationStatus;
 import uy.com.faller.domain.model.Priority;
 
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,14 +58,74 @@ class NotificationControllerIntegrationTest extends AbstractIntegrationTest {
         HttpEntity<NotificationRequest> entity = new HttpEntity<>(validRequest, headers);
 
         // When
-        ResponseEntity<Void> response = restTemplate.postForEntity(
+        ResponseEntity<NotificationResponse> response = restTemplate.postForEntity(
                 NOTIFICATIONS_PATH,
                 entity,
-                Void.class
+                NotificationResponse.class
         );
 
         // Then
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        NotificationResponse body = response.getBody();
+        assertThat(body).isNotNull();
+        assertThat(body.id()).isNotNull();
+        assertThat(body.status()).isEqualTo(NotificationStatus.PENDING);
+        assertThat(body.recipient()).isEqualTo("john.doe@example.com");
+    }
+
+    @Test
+    void shouldReturnNotificationStatusWhenIdExists() {
+        NotificationRequest validRequest = new NotificationRequest(
+                "status.check@example.com",
+                Channel.LOG,
+                "Consulta",
+                "Cuerpo para consulta de estado",
+                Priority.MEDIUM,
+                Map.of()
+        );
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        ResponseEntity<NotificationResponse> created = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                new HttpEntity<>(validRequest, headers),
+                NotificationResponse.class
+        );
+        assertThat(created.getBody()).isNotNull();
+        UUID id = created.getBody().id();
+
+        ResponseEntity<NotificationResponse> response = restTemplate.exchange(
+                NOTIFICATIONS_PATH + "/" + id,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                NotificationResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().id()).isEqualTo(id);
+        assertThat(response.getBody().status()).isIn(
+                NotificationStatus.PENDING,
+                NotificationStatus.SENT,
+                NotificationStatus.FAILED
+        );
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenNotificationIdDoesNotExist() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                NOTIFICATIONS_PATH + "/" + UUID.randomUUID(),
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                String.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
@@ -217,6 +280,23 @@ class NotificationControllerIntegrationTest extends AbstractIntegrationTest {
         assertThat(response.getBody().status()).isEqualTo(401);
         assertThat(response.getBody().timestamp()).isNotNull();
         assertThat(response.getBody().message()).contains("API Key inválida o ausente");
+    }
+
+    @Test
+    void shouldReturnStructuredBadRequestWhenIdIsNotAValidUuid() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+
+        ResponseEntity<ErrorResponse> response = restTemplate.exchange(
+                NOTIFICATIONS_PATH + "/no-es-un-uuid",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                ErrorResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).contains("id");
     }
 
     @Test

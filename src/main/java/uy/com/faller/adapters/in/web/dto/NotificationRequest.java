@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import uy.com.faller.adapters.in.web.validation.SupportedChannel;
 import uy.com.faller.domain.model.Channel;
+import uy.com.faller.domain.model.Notification;
 import uy.com.faller.domain.model.Priority;
 
 import java.util.Map;
@@ -34,4 +35,15 @@ public record NotificationRequest(
 
         Map<String, String> metadata
 ) {
+
+    public Notification toDomain() {
+        return Notification.create(
+                recipient,
+                channel,
+                subject,
+                body,
+                priority,
+                metadata
+        );
+    }
 }
