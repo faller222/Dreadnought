@@ -72,7 +72,18 @@ O directamente a través del contenedor de Docker en ejecución:
 docker exec -it postgres-db psql -U postgres -d notification_db
 ```
 
+### Broker de Mensajería (RabbitMQ)
+
+Para interactuar y monitorear el broker de mensajería asíncrona local levantado a través de Docker Compose, utiliza los siguientes datos de conexión:
+
+*   **Motor**: RabbitMQ (Management Alpine)
+*   **Protocolo AMQP**: `amqp://localhost:5672` (o `rabbitmq` dentro de la red del contenedor)
+*   **Interfaz de Administración (Management UI)**: [http://localhost:15672/](http://localhost:15672/)
+*   **Usuario**: `guest`
+*   **Contraseña**: `guest`
+
 ## Credenciales de prueba
 
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
-*   Pendientes: RabbitMQ y API Key (se documentan al incorporar cada componente).
+*   **RabbitMQ**: usuario `guest` / contraseña `guest` (AMQP `5672`, Management UI `http://localhost:15672/`)
+*   Pendiente: API Key (se documenta al incorporar la capa REST).

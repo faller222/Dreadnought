@@ -67,3 +67,22 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Justificación**: Aunque una base de datos en memoria como H2 requiere configuración cero en infraestructura y acelera las pruebas rápidas de humo, introduce una brecha peligrosa respecto a producción. Utilizar PostgreSQL en Docker Compose desde el día cero garantiza paridad entre entornos de desarrollo y productivos (Dev/Prod Parity, siguiendo los principios de 12-Factor App). Esto neutraliza de raíz sorpresas habituales de última hora relacionadas con dialectos SQL incompatibles, comportamientos específicos de motores de transaccionalidad, bloqueos concurrentes o diferencias en la persistencia de tipos complejos (como JSONB o UUIDs). El coste marginal de orquestación local se anula por completo gracias al uso de imágenes ultra livianas basadas en Alpine.
 
 ---
+
+## [Commit 6] build: inicializar RabbitMQ en docker-compose
+
+*   **Descripción**: Incorporación del broker de mensajería RabbitMQ en el entorno de desarrollo local orquestado por Docker Compose. Se añade la configuración del servicio `rabbitmq` habilitando tanto el protocolo AMQP como la interfaz de administración web para facilitar el monitoreo de las colas de notificaciones distribuidas.
+*   **Decisiones de Diseño**:
+    *   **Imagen Ligera de Gestión**: Se selecciona la imagen oficial `rabbitmq:3-management-alpine`. El uso de Alpine asegura una imagen base de tamaño sumamente contenido, optimizando la descarga y el almacenamiento en disco de las dependencias locales.
+    *   **Exposición de Puertos Clave**: Se publican el puerto `5672` (comunicación estándar para clientes AMQP 0-9-1) y el puerto `15672` para el panel de administración web (Management UI).
+    *   **Credenciales por Defecto Explícitas**: Se definen de forma explícita las variables de entorno `RABBITMQ_DEFAULT_USER` y `RABBITMQ_DEFAULT_PASS` con valores por defecto (`guest`/`guest`) para homogeneizar y facilitar la conexión de los servicios locales sin configuraciones manuales complejas.
+    *   **Healthcheck de Diagnóstico**: Se incluye un healthcheck nativo y robusto utilizando la herramienta integrada `rabbitmq-diagnostics -q ping`. El servicio `notification-service` declara `depends_on: rabbitmq` con `condition: service_healthy`, de modo que la aplicación solo arranca cuando el broker responde al diagnóstico.
+    *   **Arranque Secuencial Completo**: `notification-service` espera a que tanto PostgreSQL como RabbitMQ estén healthy antes de iniciar, evitando carreras de conexión al broker en el primer boot local.
+    *   **Límites de Recursos**: Fieles al principio de contención de consumo en entornos de desarrollo, se configuran límites de recursos (`limits.memory: 384M` y `reservations.memory: 256M`) garantizando que RabbitMQ no asfixie los recursos de la máquina host del desarrollador.
+    *   **Persistencia de Mensajería**: Se añade un volumen nombrado `rabbitmq_data` mapeado a `/var/lib/rabbitmq` para preservar la configuración del broker, definiciones de colas, exchanges y los mensajes persistidos durante reinicios del contenedor, asegurando que un reinicio del entorno no destruya el estado del sistema de colas.
+*   **Trade-off (RabbitMQ con Management UI vs RabbitMQ sin Management UI [Core])**:
+    *   **Alternativas evaluadas**: RabbitMQ standard/core (`rabbitmq:3-alpine`) vs RabbitMQ con plugin de administración preinstalado (`rabbitmq:3-management-alpine`).
+    *   **Decisión**: `rabbitmq:3-management-alpine`.
+    *   **Justificación**: Aunque la versión core sin UI reduce ligeramente el footprint de memoria de arranque y el tamaño de la imagen final, en un entorno de desarrollo local de un sistema de notificaciones distribuidas, la Developer Experience (DX) es crítica. El plugin de administración web integrado en la variante `-management` provee un panel gráfico invaluable para visualizar la creación de exchanges, el ruteo de mensajes, el estado de las colas, las tasas de consumo en tiempo real y realizar "dead-lettering" manual o debugging visual instantáneo. Al estar basada en Alpine, el impacto extra en disco y memoria es despreciable frente al enorme salto de productividad que representa para el desarrollador a la hora de diagnosticar fallos en la capa de transporte de mensajería.
+
+
+---
