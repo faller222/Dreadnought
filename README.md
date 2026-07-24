@@ -82,6 +82,43 @@ Para interactuar y monitorear el broker de mensajería asíncrona local levantad
 *   **Usuario**: `guest`
 *   **Contraseña**: `guest`
 
+## 🧪 Ejecución de Pruebas
+
+El proyecto cuenta con una estrategia de pruebas robusta dividida en dos niveles para maximizar tanto la rapidez en el desarrollo como la fiabilidad de la integración con la infraestructura.
+
+### 1. Pruebas Unitarias
+Están enfocadas en validar las reglas de negocio en el core del dominio (`uy.com.faller.domain.model`) en aislamiento absoluto.
+* **Características**: No cargan el contexto de Spring, no requieren Docker, ni realizan operaciones de I/O. Se ejecutan en milisegundos.
+* **Comando para ejecutarlas**:
+  ```bash
+  mvn test
+  ```
+
+### 2. Pruebas de Integración
+Validan la interacción de los adaptadores con la infraestructura real de persistencia y mensajería (PostgreSQL y RabbitMQ).
+* **Características**: Utilizan **Testcontainers** para levantar instancias de contenedores reales y efímeros durante la suite de pruebas. El framework gestiona automáticamente la configuración mediante la anotación `@ServiceConnection` (Spring Boot 3.1+).
+* **Precondición**: Requiere tener el **Daemon de Docker** corriendo en la máquina local o entorno de CI.
+* **Comando para ejecutarlas**:
+  ```bash
+  mvn test -Dgroups="integration" # Si se categorizan por tags o se ejecutan por separado
+  # O simplemente ejecuta toda la suite incluyendo unitarias e integración:
+  mvn test
+  ```
+* **Uso de la Clase Base**: Para crear una nueva prueba de integración, basta con heredar de la clase base `AbstractIntegrationTest`:
+  ```java
+  package uy.com.faller;
+
+  import org.junit.jupiter.api.Test;
+  import uy.com.faller.config.AbstractIntegrationTest;
+
+  class MiServicioIntegrationTest extends AbstractIntegrationTest {
+      @Test
+      void probarFlujoCompleto() {
+          // PostgreSQL y RabbitMQ ya están listos y conectados automáticamente
+      }
+  }
+  ```
+
 ## Credenciales de prueba
 
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
