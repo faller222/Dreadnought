@@ -14,6 +14,6 @@ public class SupportedChannelValidator implements ConstraintValidator<SupportedC
         if (value == null) {
             return true;
         }
-        return value == Channel.LOG || value == Channel.EMAIL;
+        return value == Channel.LOG || value == Channel.EMAIL || value == Channel.SERVICE;
     }
 }

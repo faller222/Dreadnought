@@ -32,6 +32,8 @@ services:
         condition: service_healthy
       mailhog:
         condition: service_started
+      webhook-tester:
+        condition: service_started
 
   postgres-db:
     image: postgres:16-alpine
@@ -88,6 +90,19 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
+    restart: unless-stopped
+
+  # Balde HTTP para el canal SERVICE (equivalente a Mailhog para webhooks).
+  # Imagen existente: UI React en :8089. Con AUTO_CREATE_SESSIONS, cualquier POST
+  # a http://localhost:8089/<uuid> crea la sesión; inspeccioná en
+  # http://localhost:8089/s/<uuid>
+  webhook-tester:
+    image: ghcr.io/tarampampam/webhook-tester:2
+    container_name: webhook-tester
+    ports:
+      - "8089:8080"
+    environment:
+      - AUTO_CREATE_SESSIONS=true
     restart: unless-stopped
 
 volumes:
