@@ -220,6 +220,18 @@ Resumen ejecutivo. El detalle de alternativas descartadas y justificación está
 *   **Flyway + `ddl-auto=validate`**: el esquema solo evoluciona por migraciones versionadas (más disciplina, menos magia de Hibernate).
 *   **API Key vs OAuth2/JWT**: se priorizó Time-to-Market y latencia en un escenario server-to-server. La clave se inyecta por entorno, pero el valor por defecto vive en el repositorio: no hay gestor de secretos en este alcance.
 
+## Consideración sobre Jakarta EE
+
+Si este servicio debiera desplegarse en un servidor de aplicaciones Jakarta EE (por ejemplo WildFly), el diseño hexagonal se mantiene: el núcleo (`domain` + puertos) no depende de Spring y podría reutilizarse. Cambiaría principalmente la capa de orquestación e infraestructura:
+
+*   Sustituir Spring MVC / Security por JAX-RS + filtros/security del contenedor (o MicroProfile JWT si hubiera tokens).
+*   Reemplazar Spring Data JPA y el wiring por CDI + JPA del servidor; Flyway seguiría siendo válido como migrador externo o integrado al arranque.
+*   Intercambiar Spring AMQP por un cliente JMS/AMQP portable o un resource adapter del servidor; los puertos `NotificationMessageSenderPort` / consumer se reimplementarían como adaptadores.
+*   Sustituir `@Transactional` / Spring Retry por JTA del contenedor e interceptores CDI (o MicroProfile Fault Tolerance) para reintentos.
+*   Actuator/Micrometer se mapearían a MicroProfile Health/Metrics/OpenTelemetry según el runtime.
+
+En resumen: se preservaría el hexágono y se reescribirían los adaptadores y el cableado; no el modelo de negocio.
+
 ## Trabajo a futuro
 
 Funcionalidades fuera del alcance actual del servicio, a evaluar según prioridad de negocio:

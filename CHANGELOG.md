@@ -234,3 +234,12 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Justificación**: `update` es conveniente al inicio pero opaco en producción: no deja historial auditable, puede aplicar cambios destructivos o inesperados, y rompe paridad con entornos donde DDL automático está prohibido. Flyway exige un paso explícito por cambio de esquema, alineado con despliegues serios y revisiones de código.
 
 ---
+
+## [Commit 14] docs: incorporar consideración sobre Jakarta EE en el README
+
+*   **Descripción**: Se completa la sección obligatoria del README sobre el despliegue en un servidor de aplicaciones Jakarta EE (por ejemplo WildFly), razonando qué piezas del diseño se conservan y cuáles se reescriben al cambiar de contenedor.
+*   **Decisiones de Diseño**:
+    *   **El hexágono es la respuesta**: al no depender `domain` ni `ports` de Spring, la respuesta al ejercicio es concreta y verificable en el propio código: se preservan núcleo y puertos, y se reimplementan adaptadores y cableado (JAX-RS, CDI, JTA, MicroProfile).
+    *   **Alcance acotado a documentación**: el commit no altera código de producción, por eso se tipa como `docs:`.
+
+---
