@@ -16,6 +16,7 @@ import uy.com.faller.adapters.in.web.dto.NotificationResponse;
 import uy.com.faller.adapters.out.persistence.NotificationEntity;
 import uy.com.faller.adapters.out.persistence.NotificationJpaRepository;
 import uy.com.faller.config.AbstractIntegrationTest;
+import uy.com.faller.ports.in.DispatchNotificationUseCase;
 import uy.com.faller.ports.out.NotificationMessageSenderPort;
 import uy.com.faller.domain.model.Channel;
 import uy.com.faller.domain.model.NotificationStatus;
@@ -45,6 +46,9 @@ class PublishNotificationApplicationServiceFailedIntegrationTest extends Abstrac
 
     @MockBean
     private NotificationMessageSenderPort notificationSender;
+
+    @MockBean
+    private DispatchNotificationUseCase dispatchNotificationUseCase;
 
     @Autowired
     private TestRestTemplate restTemplate;

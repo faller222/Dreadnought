@@ -14,20 +14,19 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import uy.com.faller.domain.event.NotificationSavedEvent;
-import uy.com.faller.domain.model.Notification;
+import uy.com.faller.domain.service.DispatchNotificationService;
 import uy.com.faller.ports.out.NotificationMessageSenderPort;
-import uy.com.faller.ports.out.NotificationRepositoryPort;
-
-import java.time.Instant;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
  * Capa de aplicación para la publicación del evento: reintentos, asincronía y transacción propia.
  * Se ejecuta solo tras el commit exitoso de la transacción de persistencia.
+ * La transición a estado terminal la decide el dominio: aquí solo se orquesta el reintento.
  * <p>
  * Vive en {@code application} y no en {@code adapters} porque no conoce el broker: depende de
  * {@link NotificationMessageSenderPort}, y es ese adaptador el que sabe que del otro lado hay RabbitMQ.
+ * Es la contraparte simétrica de {@link DispatchNotificationApplicationService} del lado consumidor.
  * </p>
  */
 @Component
@@ -36,16 +35,16 @@ public class PublishNotificationApplicationService {
     private static final Logger log = LoggerFactory.getLogger(PublishNotificationApplicationService.class);
 
     private final NotificationMessageSenderPort notificationSender;
-    private final NotificationRepositoryPort repositoryPort;
+    private final DispatchNotificationService dispatchNotificationService;
     private final PublishNotificationApplicationService self;
 
     public PublishNotificationApplicationService(
             NotificationMessageSenderPort notificationSender,
-            NotificationRepositoryPort repositoryPort,
+            DispatchNotificationService dispatchNotificationService,
             @Lazy @Autowired PublishNotificationApplicationService self
     ) {
         this.notificationSender = notificationSender;
-        this.repositoryPort = repositoryPort;
+        this.dispatchNotificationService = dispatchNotificationService;
         this.self = self;
     }
 
@@ -72,11 +71,6 @@ public class PublishNotificationApplicationService {
         log.error("Reintentos agotados al publicar el evento. Marcando como FAILED",
                 kv("notificationId", event.notificationId()), ex);
 
-        Notification notification = repositoryPort.findById(event.notificationId())
-                .orElseThrow(() -> new IllegalStateException(
-                        "Notificación no encontrada tras fallo de publicación: " + event.notificationId()));
-
-        String reason = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
-        repositoryPort.save(notification.withFailure(reason, Instant.now()));
+        dispatchNotificationService.markAsFailed(event.notificationId(), ex);
     }
 }

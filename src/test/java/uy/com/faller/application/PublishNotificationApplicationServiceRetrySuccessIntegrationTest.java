@@ -16,6 +16,7 @@ import uy.com.faller.adapters.in.web.dto.NotificationResponse;
 import uy.com.faller.adapters.out.persistence.NotificationEntity;
 import uy.com.faller.adapters.out.persistence.NotificationJpaRepository;
 import uy.com.faller.config.AbstractIntegrationTest;
+import uy.com.faller.ports.in.DispatchNotificationUseCase;
 import uy.com.faller.ports.out.NotificationMessageSenderPort;
 import uy.com.faller.config.messaging.RabbitMQConfig;
 import uy.com.faller.domain.model.Channel;
@@ -42,6 +43,9 @@ class PublishNotificationApplicationServiceRetrySuccessIntegrationTest extends A
 
     @MockBean
     private NotificationMessageSenderPort notificationSender;
+
+    @MockBean
+    private DispatchNotificationUseCase dispatchNotificationUseCase;
 
     @Autowired
     private RabbitTemplate rabbitTemplate;
@@ -98,7 +102,10 @@ class PublishNotificationApplicationServiceRetrySuccessIntegrationTest extends A
         NotificationEntity entity = notificationJpaRepository.findById(notificationId)
                 .orElseThrow(() -> new AssertionError("Notificación no persistida"));
 
-        assertThat(entity.getStatus()).isEqualTo(NotificationStatus.PENDING);
+        // Desde que existe un consumidor, los contextos de prueba cacheados compiten por la misma
+        // cola y cualquiera puede tomar el mensaje y dejarlo en SENT. Lo que este test afirma sobre
+        // el despachador es que el reintento exitoso no disparó @Recover.
+        assertThat(entity.getStatus()).isNotEqualTo(NotificationStatus.FAILED);
         assertThat(entity.getAuditMetadata()).doesNotContainKey("error_reason");
     }
 

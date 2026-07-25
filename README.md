@@ -105,7 +105,7 @@ Un mensaje que el consumidor no puede procesar nunca se descarta hacia `notifica
 El proyecto cuenta con una estrategia de pruebas robusta dividida en dos niveles para maximizar tanto la rapidez en el desarrollo como la fiabilidad de la integración con la infraestructura.
 
 ### 1. Pruebas Unitarias
-Están enfocadas en validar las reglas de negocio en el core del dominio (`uy.com.faller.domain.model`) en aislamiento absoluto.
+Están enfocadas en validar las reglas de negocio en el core del dominio en aislamiento absoluto: las invariantes de la entidad (`uy.com.faller.domain.model`) y la máquina de estados del despacho (`uy.com.faller.domain.service`), con dobles en memoria de los puertos de salida.
 * **Características**: No cargan el contexto de Spring, no requieren Docker, ni realizan operaciones de I/O. Se ejecutan en milisegundos.
 * **Comando para ejecutarlas**:
   ```bash
@@ -151,7 +151,7 @@ Validan la interacción de los adaptadores con la infraestructura real de persis
 
 ## API rápida
 
-Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Por ahora solo el canal `LOG` está habilitado en el ingreso.
+Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Por ahora solo el canal `LOG` está habilitado en el ingreso; el consumer RabbitMQ despacha por log estructurado JSON y marca `SENT` / `FAILED`.
 
 ```bash
 # Crear (202 + id)
@@ -185,15 +185,17 @@ Están separados por dos motivos concretos. Si compartieran un único mapa, quie
 *   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
 *   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
 *   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
+*   Despacho por estrategia/registry de canales (`LOG` implementado); TX de entrega desacoplada de la aceptación HTTP.
 
 ## Trade-offs y limitaciones
 
 Resumen ejecutivo. El detalle de alternativas descartadas y justificación está en [`CHANGELOG.md`](CHANGELOG.md).
 
 *   **Async sin XA / sin Outbox**: se responde `202` tras persistir; la publicación en Rabbit reintenta en background. Si el broker cae de forma prolongada, la notificación puede quedar `FAILED` y requiere reproceso (ver trabajo a futuro).
-*   **Hexagonal pragmático**: `@Transactional` / eventos Spring en application services; el modelo (`domain.model`) se mantiene libre de framework.
+*   **Hexágono estricto en dominio**: `domain` sin Spring; `@Transactional` / `@Retryable` / logging estructurado viven en `application`; eventos y registry de canales se publican/resuelven vía puertos de salida.
 *   **Un solo canal de despacho (`LOG`)**: `EMAIL` y `SERVICE` se rechazan en validación hasta implementar sus procesadores.
 *   **`priority` se persiste** pero aún no altera el orden de las colas.
+*   **DLQ sin reproceso automático**: los mensajes irrecuperables quedan estacionados para inspección. No hay reintento con TTL ni parking-lot automatizado; vaciar la cola es una decisión operativa consciente.
 
 ## Trabajo a futuro
 
@@ -201,4 +203,6 @@ Funcionalidades fuera del alcance actual del servicio, a evaluar según priorida
 
 *   **Canal EMAIL** (y/o SERVICE): segundo canal de despacho exigido por el enunciado, con SMTP de prueba.
 *   **Job de reproceso de notificaciones `FAILED`**: Scheduler que reintente publicar en RabbitMQ las notificaciones marcadas como `FAILED` por fallo de ingreso al broker (por ejemplo, tras una ventana de indisponibilidad prolongada de RabbitMQ).
+*   **Gestor de secretos**: la API Key se inyecta por entorno, pero sigue teniendo un valor por defecto en el repositorio. Integrar Vault, AWS Secrets Manager o los secretos del orquestador es lo que la convierte en un secreto de verdad, junto con soporte para rotación y varias claves activas.
+*   **Tratamiento de la cola de mensajes muertos**: alerta sobre profundidad de `notification.queue.dlq` y una herramienta de reinyección selectiva tras corregir la causa raíz, hoy resuelto con inspección manual desde la Management UI.
 *   **Observabilidad operativa**: Dashboard, métricas o alertas sobre volumen de `PENDING`/`FAILED`, latencia de encolado y tasas de reintento — la forma concreta (Management UI de Rabbit, Grafana, panel propio, etc.) queda a criterio del negocio.
