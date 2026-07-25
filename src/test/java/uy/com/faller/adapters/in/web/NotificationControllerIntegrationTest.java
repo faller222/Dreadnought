@@ -311,7 +311,7 @@ class NotificationControllerIntegrationTest extends AbstractIntegrationTest {
     void shouldReturnBadRequestWhenChannelIsNotSupportedYet() {
         NotificationRequest unsupportedChannelRequest = new NotificationRequest(
                 "john.doe@example.com",
-                Channel.EMAIL,
+                Channel.SERVICE,
                 "Bienvenida",
                 "Hola John",
                 Priority.HIGH,

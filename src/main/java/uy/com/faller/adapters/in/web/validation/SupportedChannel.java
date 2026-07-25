@@ -11,7 +11,7 @@ import java.lang.annotation.Target;
 
 /**
  * Valida que el canal solicitado tenga un procesador de despacho implementado.
- * Por ahora solo {@code LOG} está soportado; el resto se rechaza en ingreso (HTTP 400).
+ * Canales soportados: {@code LOG}, {@code EMAIL}. El resto se rechaza en ingreso (HTTP 400).
  */
 @Documented
 @Constraint(validatedBy = SupportedChannelValidator.class)
