@@ -243,3 +243,13 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Alcance acotado a documentación**: el commit no altera código de producción, por eso se tipa como `docs:`.
 
 ---
+
+## [Commit 15] build: agregar Mailhog al entorno de desarrollo y dependencias SMTP
+
+*   **Descripción**: Integración de Mailhog como servidor SMTP de pruebas local (mock) y del starter `spring-boot-starter-mail`, para aislar el desarrollo del canal email y evitar el envío de correos reales durante las pruebas. Se expone SMTP (`1025`) y la UI web (`8025`) en Docker Compose, con autenticación y TLS desactivados en el perfil local/docker.
+*   **Decisiones de Diseño**:
+    *   **Mock SMTP local**: Mailhog captura y visualiza los mensajes sin reenviarlos a Internet, desacoplando el desarrollo de proveedores SMTP reales.
+    *   **Configuración por entorno**: `localhost` fuera de Docker; hostname `mailhog` en la red interna de Compose (`application-docker.properties`).
+    *   **Compatibilidad Apple Silicon**: se fija `platform: linux/amd64` porque la imagen oficial de Mailhog solo publica amd64; en Mac ARM corre vía emulación.
+
+---

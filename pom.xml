@@ -84,6 +84,12 @@
             <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
 
+        <!-- Envío de correo por SMTP -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- Reintentos declarativos (Spring Retry) -->
         <dependency>
             <groupId>org.springframework.retry</groupId>
