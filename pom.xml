@@ -68,6 +68,16 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Migraciones versionadas de base de datos (Flyway) -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+
         <!-- Mensajería AMQP con RabbitMQ -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

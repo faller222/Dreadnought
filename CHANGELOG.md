@@ -218,3 +218,19 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Idioma unificado**: título y descripción de la spec en español (`API del Servicio de Notificaciones`).
 
 ---
+
+## [Commit 13] feat: incorporar Flyway y desactivar DDL automático de Hibernate
+
+*   **Descripción**: Integración de Flyway (`flyway-core`, `flyway-database-postgresql`) para gestionar la evolución del esquema de base de datos mediante scripts versionados en `src/main/resources/db/migration`. Se cambia `spring.jpa.hibernate.ddl-auto` de `update` a `validate`, de modo que Hibernate solo verifique que el esquema en PostgreSQL coincide con las entidades JPA y no lo modifique en runtime. Migración inicial `V1__create_notifications_table.sql` que crea la tabla `notifications` con las columnas `metadata` y `audit_metadata` de tipo `JSONB`, las marcas `created_at` / `updated_at` y un índice parcial para el triaje operativo. Se cierra el README de entrega (health, Swagger, trade-offs resumidos, consideración Jakarta EE) apuntando al CHANGELOG para el detalle.
+*   **Decisiones de Diseño**:
+    *   **Evolución controlada del esquema**: Las migraciones SQL son la fuente de verdad del esquema; cualquier cambio futuro requiere un nuevo script versionado (`V2__...`, etc.) revisable en PR.
+    *   **Paridad Dev/Test/Prod**: Flyway ejecuta las mismas migraciones al arrancar la aplicación (local, Docker y Testcontainers), eliminando divergencias silenciosas que `ddl-auto=update` podía introducir entre entornos.
+    *   **Ruta estándar**: `spring.flyway.locations=classpath:db/migration` (convención por defecto de Flyway, declarada explícitamente para claridad operativa).
+    *   **Índice parcial en lugar de índice por `status`**: `(status, created_at) WHERE status <> 'SENT'`. Un índice total sobre `status` sería prácticamente inservible: la enorme mayoría de las filas termina en `SENT`, así que el planificador preferiría recorrer la tabla antes que usarlo. El índice parcial cubre la única consulta que importa operativamente, la de lo que no se entregó y hace cuánto, y ocupa una fracción mínima. Vale ser honesto sobre su alcance: ningún código de la aplicación lo usa hoy: se justifica como herramienta de operación y diagnóstico, y por eso queda comentado en la migración en lugar de arrastrar un endpoint o un método de repositorio que nadie pidió solo para darle un consumidor artificial.
+    *   **El detalle del `merge` verificado, no asumido**: `LogChannelDispatchIntegrationTest` afirma que tras pasar a `SENT` la fila conserva su `created_at` y que `updated_at` es posterior. Es la prueba de que la escritura por `merge` no pisó la marca de alta; sin ella, la configuración de las anotaciones sería una hipótesis.
+*   **Trade-off (Flyway vs Hibernate ddl-auto)**:
+    *   **Alternativas evaluadas**: Mantener `ddl-auto=update` vs. Flyway + `validate`.
+    *   **Decisión**: Flyway con `ddl-auto=validate`.
+    *   **Justificación**: `update` es conveniente al inicio pero opaco en producción: no deja historial auditable, puede aplicar cambios destructivos o inesperados, y rompe paridad con entornos donde DDL automático está prohibido. Flyway exige un paso explícito por cambio de esquema, alineado con despliegues serios y revisiones de código.
+
+---

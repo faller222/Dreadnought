@@ -100,7 +100,11 @@ Un mensaje que el consumidor no puede procesar nunca se descarta hacia `notifica
 > ```bash
 > docker compose down -v && docker compose up --build -d
 > ```
-> `notification.queue` se declara con argumentos de descarte, y RabbitMQ rechaza redeclarar una cola durable con argumentos distintos (`PRECONDITION_FAILED`).
+> Por dos motivos independientes, ambos derivados de que `rabbitmq_data` y `postgres_data` son volúmenes persistentes:
+> *   `notification.queue` se declara con argumentos de descarte, y RabbitMQ rechaza redeclarar una cola durable con argumentos distintos (`PRECONDITION_FAILED`).
+> *   La migración `V1` incorpora columnas nuevas, así que su checksum cambió y Flyway aborta si detecta que la versión aplicada no coincide con el script.
+>
+> Las pruebas de integración no se ven afectadas: Testcontainers levanta base y broker limpios en cada ejecución.
 
 ## 🧪 Ejecución de Pruebas
 
@@ -168,7 +172,7 @@ Toda respuesta de error usa el mismo esquema, incluidos el 401 del filtro de API
 
 ## API rápida
 
-Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Por ahora solo el canal `LOG` está habilitado en el ingreso; el consumer RabbitMQ despacha por log estructurado JSON y marca `SENT` / `FAILED`.
+Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Por ahora solo el canal `LOG` está habilitado en el ingreso; el consumer despacha por log estructurado JSON.
 
 ```bash
 # Crear (202 + id)
@@ -196,31 +200,32 @@ Están separados por dos motivos concretos. Si compartieran un único mapa, quie
 
 ## Decisiones de diseño (resumen)
 
-*   Arquitectura hexagonal: modelo de dominio puro; adaptadores web/JPA/Rabbit en el borde.
+*   Arquitectura hexagonal: dominio (`domain`) Java puro; casos de uso con TX/retry en `application`; adaptadores web/JPA/Rabbit en el borde.
 *   Autenticación por API Key para integraciones server-to-server (sin IdP en esta fase).
-*   Persistencia en PostgreSQL + encolado en RabbitMQ tras el commit de la transacción de aceptación.
-*   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
-*   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
-*   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
+*   Persistencia en PostgreSQL (esquema versionado con Flyway) + encolado en RabbitMQ tras el commit de la transacción de aceptación.
 *   Despacho por estrategia/registry de canales (`LOG` implementado); TX de entrega desacoplada de la aceptación HTTP.
+*   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
 *   Documentación viva OpenAPI 3 / Swagger UI.
 
 ## Trade-offs y limitaciones
 
-Resumen ejecutivo. El detalle de alternativas descartadas y justificación está en [`CHANGELOG.md`](CHANGELOG.md).
+Resumen ejecutivo. El detalle de alternativas descartadas y justificación está en [`CHANGELOG.md`](CHANGELOG.md), commit a commit.
 
 *   **Async sin XA / sin Outbox**: se responde `202` tras persistir; la publicación en Rabbit reintenta en background. Si el broker cae de forma prolongada, la notificación puede quedar `FAILED` y requiere reproceso (ver trabajo a futuro).
 *   **Hexágono estricto en dominio**: `domain` sin Spring; `@Transactional` / `@Retryable` / logging estructurado viven en `application`; eventos y registry de canales se publican/resuelven vía puertos de salida.
 *   **Un solo canal de despacho (`LOG`)**: `EMAIL` y `SERVICE` se rechazan en validación hasta implementar sus procesadores.
 *   **`priority` se persiste** pero aún no altera el orden de las colas.
 *   **DLQ sin reproceso automático**: los mensajes irrecuperables quedan estacionados para inspección. No hay reintento con TTL ni parking-lot automatizado; vaciar la cola es una decisión operativa consciente.
+*   **Índice parcial sin consumidor en el código**: `(status, created_at) WHERE status <> 'SENT'` existe para el triaje operativo de lo no entregado. Ninguna consulta de la aplicación lo usa hoy.
+*   **Flyway + `ddl-auto=validate`**: el esquema solo evoluciona por migraciones versionadas (más disciplina, menos magia de Hibernate).
+*   **API Key vs OAuth2/JWT**: se priorizó Time-to-Market y latencia en un escenario server-to-server. La clave se inyecta por entorno, pero el valor por defecto vive en el repositorio: no hay gestor de secretos en este alcance.
 
 ## Trabajo a futuro
 
 Funcionalidades fuera del alcance actual del servicio, a evaluar según prioridad de negocio:
 
-*   **Canal EMAIL** (y/o SERVICE): segundo canal de despacho exigido por el enunciado, con SMTP de prueba.
-*   **Job de reproceso de notificaciones `FAILED`**: Scheduler que reintente publicar en RabbitMQ las notificaciones marcadas como `FAILED` por fallo de ingreso al broker (por ejemplo, tras una ventana de indisponibilidad prolongada de RabbitMQ).
+*   **Canal EMAIL** (y/o SERVICE): segundo canal de despacho exigido por el enunciado, con SMTP de prueba (p. ej. Mailhog).
+*   **Job de reproceso de notificaciones `FAILED`**: Scheduler que reintente publicar en RabbitMQ las notificaciones marcadas como `FAILED` por fallo de ingreso al broker (por ejemplo, tras una ventana de indisponibilidad prolongada de RabbitMQ). Es el consumidor natural del índice parcial sobre `status`.
 *   **Gestor de secretos**: la API Key se inyecta por entorno, pero sigue teniendo un valor por defecto en el repositorio. Integrar Vault, AWS Secrets Manager o los secretos del orquestador es lo que la convierte en un secreto de verdad, junto con soporte para rotación y varias claves activas.
 *   **Tratamiento de la cola de mensajes muertos**: alerta sobre profundidad de `notification.queue.dlq` y una herramienta de reinyección selectiva tras corregir la causa raíz, hoy resuelto con inspección manual desde la Management UI.
 *   **Observabilidad operativa**: Dashboard, métricas o alertas sobre volumen de `PENDING`/`FAILED`, latencia de encolado y tasas de reintento — la forma concreta (Management UI de Rabbit, Grafana, panel propio, etc.) queda a criterio del negocio.
