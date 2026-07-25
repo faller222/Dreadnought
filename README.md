@@ -31,6 +31,8 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
     La aplicación estará disponible y expuesta en el puerto local `8080`:
     *   API: `http://localhost:8080/api/v1/notifications`
     *   Health: `http://localhost:8080/actuator/health` (público, sin API Key: es la sonda que consumen los orquestadores)
+    *   Swagger UI: `http://localhost:8080/swagger-ui/index.html`
+    *   OpenAPI JSON: `http://localhost:8080/v3/api-docs`
 
 5.  **Detener el servicio**:
     Para apagar el contenedor y limpiar los recursos asociados:
@@ -148,6 +150,21 @@ Validan la interacción de los adaptadores con la infraestructura real de persis
 *   Script de ejemplo: `./requests.sh` (casos 202 / 401 / 400 / GET de estado)
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
 *   **RabbitMQ**: usuario `guest` / contraseña `guest` (AMQP `5672`, Management UI `http://localhost:15672/`)
+*   Swagger UI y `/actuator/health` no exigen API Key; los endpoints de negocio sí (botón **Authorize** en Swagger).
+
+### Contrato de errores
+
+Toda respuesta de error usa el mismo esquema, incluidos el 401 del filtro de API Key y los errores que resuelve el framework (JSON malformado, canal inexistente, UUID inválido, ruta o método no soportados):
+
+```json
+{
+  "timestamp": "2026-07-25T16:46:57.597455Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "La validación del payload ha fallado",
+  "errors": [{ "field": "channel", "message": "El canal indicado no está soportado aún" }]
+}
+```
 
 ## API rápida
 
@@ -186,6 +203,7 @@ Están separados por dos motivos concretos. Si compartieran un único mapa, quie
 *   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
 *   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
 *   Despacho por estrategia/registry de canales (`LOG` implementado); TX de entrega desacoplada de la aceptación HTTP.
+*   Documentación viva OpenAPI 3 / Swagger UI.
 
 ## Trade-offs y limitaciones
 

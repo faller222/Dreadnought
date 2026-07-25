@@ -208,3 +208,13 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Justificación**: Open/Closed: agregar un canal es crear un `@Component` processor, no modificar orquestación. Misma disciplina de wiring que Create.
 
 ---
+
+## [Commit 12] feat: documentación viva OpenAPI 3 / Swagger UI
+
+*   **Descripción**: Integración de `springdoc-openapi-starter-webmvc-ui` para exponer la especificación OpenAPI 3 en `/v3/api-docs` y la interfaz Swagger UI en `/swagger-ui/index.html`. Metadatos básicos (título, descripción, versión) externalizados en `application.properties` y cargados vía `OpenApiConfig`.
+*   **Decisiones de Diseño**:
+    *   **Acceso público a documentación**: Rutas de Swagger y OpenAPI excluidas del filtro `ApiKeyAuthFilter` y declaradas con `permitAll()` en `SecurityConfig`, de modo que la documentación sea consultable sin `X-API-KEY` mientras los endpoints de negocio siguen protegidos. La spec declara el esquema `ApiKeyAuth` (header `X-API-KEY`) para que Swagger UI muestre el botón **Authorize** al probar endpoints.
+    *   **Versión alineada con Spring Boot 3.3.x**: `springdoc-openapi` 2.6.x según la matriz de compatibilidad oficial (2.x para Boot 3, no 3.x que apunta a Boot 4).
+    *   **Idioma unificado**: título y descripción de la spec en español (`API del Servicio de Notificaciones`).
+
+---

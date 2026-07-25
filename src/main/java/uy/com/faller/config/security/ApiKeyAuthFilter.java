@@ -34,8 +34,9 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     private static final String API_KEY_HEADER = "X-API-KEY";
 
-    /** Sonda de salud: consultable sin credenciales por los orquestadores. */
-    private static final Set<String> PUBLIC_PATHS = Set.of("/actuator/health");
+    /** Documentación viva y sonda de salud: consultables sin credenciales. */
+    private static final Set<String> PUBLIC_PATHS = Set.of("/swagger-ui.html", "/actuator/health");
+    private static final Set<String> PUBLIC_PATH_PREFIXES = Set.of("/v3/api-docs", "/swagger-ui");
 
     private final byte[] expectedApiKey;
     private final ObjectMapper objectMapper;
@@ -47,7 +48,9 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return PUBLIC_PATHS.contains(request.getRequestURI());
+        String path = request.getRequestURI();
+        return PUBLIC_PATHS.contains(path)
+                || PUBLIC_PATH_PREFIXES.stream().anyMatch(path::startsWith);
     }
 
     @Override
