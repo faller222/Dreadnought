@@ -68,7 +68,7 @@ class PublishNotificationApplicationServiceFailedIntegrationTest extends Abstrac
     void shouldReturn202ImmediatelyAndMarkNotificationAsFailedAfterRetriesExhausted() {
         doThrow(new AmqpException("RabbitMQ no disponible (simulado en test)"))
                 .when(notificationSender)
-                .sendNotificationCreated(any(UUID.class));
+                .sendNotificationCreated(any(UUID.class), any(Priority.class));
 
         String recipient = "failed-retry@test.com";
         long startMillis = System.currentTimeMillis();
@@ -97,7 +97,7 @@ class PublishNotificationApplicationServiceFailedIntegrationTest extends Abstrac
                     assertThat(entity.getMetadata()).containsOnly(entry("source", "retry-test"));
                 });
 
-        verify(notificationSender, times(2)).sendNotificationCreated(any(UUID.class));
+        verify(notificationSender, times(2)).sendNotificationCreated(any(UUID.class), any(Priority.class));
     }
 
     private ResponseEntity<NotificationResponse> postNotification(String recipient) {

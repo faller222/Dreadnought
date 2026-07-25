@@ -1,5 +1,7 @@
 package uy.com.faller.ports.out;
 
+import uy.com.faller.domain.model.Priority;
+
 import java.util.UUID;
 
 /**
@@ -7,5 +9,5 @@ import java.util.UUID;
  */
 public interface NotificationMessageSenderPort {
 
-    void sendNotificationCreated(UUID notificationId);
+    void sendNotificationCreated(UUID notificationId, Priority priority);
 }

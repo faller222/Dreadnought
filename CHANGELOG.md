@@ -276,3 +276,15 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Timeouts explícitos** (`app.service.connect-timeout-ms` / `read-timeout-ms`): un webhook colgado no puede retener el worker de despacho indefinidamente.
     *   **webhook-tester en Compose**: imagen existente con UI React; no se inventa un microservicio receptor. Desde el host: `http://localhost:8089/<uuid>`; desde el contenedor de la app: `http://webhook-tester:8080/<uuid>`.
     *   **IT con `HttpServer` JDK**: el balde de Compose es para DX humana; la prueba afirma entrega real contra un receptor embebido en el JVM de test, sin dependencia extra y sin acoplar la suite a la API interna de webhook-tester.
+
+---
+
+## [Commit 18] feat: prioridad AMQP con x-max-priority y docs de consolas
+
+*   **Descripción**: `notification.queue` declara `x-max-priority=10`. Al publicar, `RabbitAmqpNotificationSender` mapea el enum de dominio (`LOW→1`, `MEDIUM→5`, `HIGH→9`) a `MessageProperties.priority`. El evento `NotificationSavedEvent` y el puerto de envío transportan la prioridad para no releer la fila. El consumer no cambia: con backlog, Rabbit entrega HIGH antes. Se documentan las consolas de RabbitMQ, Mailhog y webhook-tester (pasos de uso), diagramas Mermaid de flujo/hexágono, y se corrige el `recipient` de `requests.http` para Compose (`webhook-tester:8080`). README: deja de listar la prioridad como trabajo pendiente.
+*   **Decisiones de Diseño**:
+    *   **Una cola prioritaria vs tres colas**: se eligió [priority queues](https://www.rabbitmq.com/docs/priority) nativas. Menos topología, un solo listener, el dominio sigue sin conocer AMQP. Multi-cola (`…high|medium|low`) queda como alternativa si el negocio pidiera aislamiento de capacidad por prioridad.
+    *   **Mapper en el adaptador, no en el enum**: el número AMQP es detalle de infraestructura. El enum de dominio permanece `LOW`/`MEDIUM`/`HIGH`; el switch vive en el sender. No se usa `ordinal()` para que reordenar constantes no cambie el contrato con el broker.
+    *   **Prioridad en el evento de aplicación**: `NotificationSavedEvent(notificationId, priority)` evita un `findById` extra en el camino de publicación post-commit.
+    *   **Caveat operativo**: la prioridad solo se nota con mensajes ready en cola; conviene prefetch moderado. Cambiar `x-max-priority` en un entorno ya levantado exige `docker compose down -v` (misma clase de `PRECONDITION_FAILED` que la DLQ).
+*   **Tests**: `RabbitAmqpNotificationSenderTest` cubre el mapeo numérico; las IT de publicación actualizan la firma del puerto mockeado.

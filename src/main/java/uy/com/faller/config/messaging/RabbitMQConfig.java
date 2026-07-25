@@ -19,6 +19,12 @@ public class RabbitMQConfig {
     public static final String QUEUE_NAME = "notification.queue";
     public static final String ROUTING_KEY = "notification.created";
 
+    /**
+     * Tope de prioridad AMQP de la cola de trabajo ({@code x-max-priority}).
+     * Debe ser ≥ al máximo que escribe {@link uy.com.faller.adapters.out.messaging.RabbitAmqpNotificationSender}.
+     */
+    public static final int QUEUE_MAX_PRIORITY = 10;
+
     public static final String DEAD_LETTER_EXCHANGE_NAME = "notification.dlx";
     public static final String DEAD_LETTER_QUEUE_NAME = "notification.queue.dlq";
     public static final String DEAD_LETTER_ROUTING_KEY = "notification.dead";
@@ -44,6 +50,7 @@ public class RabbitMQConfig {
     @Bean
     public Queue notificationQueue() {
         return QueueBuilder.durable(QUEUE_NAME)
+                .maxPriority(QUEUE_MAX_PRIORITY)
                 .deadLetterExchange(DEAD_LETTER_EXCHANGE_NAME)
                 .deadLetterRoutingKey(DEAD_LETTER_ROUTING_KEY)
                 .build();

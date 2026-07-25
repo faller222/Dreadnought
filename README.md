@@ -1,5 +1,51 @@
 # Servicio de Notificaciones Distribuido
 
+Hub REST de notificaciones asíncronas: acepta la solicitud, la persiste, la encola en RabbitMQ y la despacha por canal (`LOG`, `EMAIL` o `SERVICE`).
+
+## Flujo y arquitectura
+
+```mermaid
+flowchart LR
+    Client[Cliente HTTP] -->|POST + API Key| API[Notification API]
+    API -->|TX1: persist PENDING| DB[(PostgreSQL)]
+    API -->|202 + id| Client
+    API -->|AFTER_COMMIT| Pub[Publicación async]
+    Pub -->|TX2: publish + priority + retry| MQ[[RabbitMQ]]
+    MQ -->|consume UUID HIGH primero| Disp[Despacho por canal]
+    Disp -->|LOG| Logs[Logs JSON]
+    Disp -->|EMAIL| SMTP[Mailhog SMTP]
+    Disp -->|SERVICE| Hook[Webhook HTTP]
+    Disp -->|TX3: SENT o FAILED| DB
+    MQ -.->|mensaje irrecuperable| DLQ[(notification.queue.dlq)]
+```
+
+```mermaid
+flowchart TB
+    subgraph adapters_in [Adaptadores de entrada]
+        Web[REST Controller]
+        Listener[RabbitMQ Listener]
+    end
+    subgraph application [Application]
+        CreateUC[Create / Get Use Cases]
+        PublishApp[Publish + Retry]
+        DispatchApp[Dispatch + Retry]
+    end
+    subgraph domain [Domain - Java puro]
+        Model[Notification + estados]
+        DomSvc[NotificationService / DispatchNotificationService]
+    end
+    subgraph adapters_out [Adaptadores de salida]
+        JPA[JPA / Flyway]
+        Amqp[RabbitAMQP Sender]
+        Channels[LOG / EMAIL / SERVICE processors]
+    end
+    Web --> CreateUC --> DomSvc --> Model
+    DomSvc --> JPA
+    DomSvc --> Amqp
+    Listener --> DispatchApp --> DomSvc
+    DomSvc --> Channels
+    PublishApp --> Amqp
+```
 
 ## 🚀 Cómo levantar el proyecto
 
@@ -7,7 +53,7 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
 
 1.  **Clonar el repositorio** (si no lo has hecho ya):
     ```bash
-    git clone <url-del-repositorio>
+    git clone https://github.com/faller222/Dreadnought.git
     cd Dreadnought
     ```
 
@@ -27,20 +73,57 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
     docker-compose logs -f notification-service
     ```
 
-4.  **Acceder a la aplicación**:
-    La aplicación estará disponible y expuesta en el puerto local `8080`:
-    *   API: `http://localhost:8080/api/v1/notifications`
-    *   Health: `http://localhost:8080/actuator/health` (público, sin API Key: es la sonda que consumen los orquestadores)
-    *   Swagger UI: `http://localhost:8080/swagger-ui/index.html`
-    *   OpenAPI JSON: `http://localhost:8080/v3/api-docs`
-    *   Mailhog UI (correos de prueba): [http://localhost:8025/](http://localhost:8025/)
-    *   Webhook Tester UI (canal `SERVICE`): [http://localhost:8089/](http://localhost:8089/)
+4.  **Acceder a la aplicación y a las consolas**:
+    | Recurso | URL | Auth |
+    | --- | --- | --- |
+    | API | `http://localhost:8080/api/v1/notifications` | Header `X-API-KEY` |
+    | Health | `http://localhost:8080/actuator/health` | Pública (sonda de orquestadores) |
+    | Swagger UI | `http://localhost:8080/swagger-ui/index.html` | Pública; **Authorize** para probar negocio |
+    | OpenAPI JSON | `http://localhost:8080/v3/api-docs` | Pública |
+    | RabbitMQ Management | [http://localhost:15672/](http://localhost:15672/) | `guest` / `guest` |
+    | Mailhog (canal `EMAIL`) | [http://localhost:8025/](http://localhost:8025/) | Sin auth |
+    | Webhook Tester (canal `SERVICE`) | [http://localhost:8089/](http://localhost:8089/) | Sin auth |
 
 5.  **Detener el servicio**:
     Para apagar el contenedor y limpiar los recursos asociados:
     ```bash
     docker-compose down
     ```
+
+## Consolas de diagnóstico (cómo usarlas)
+
+Tras `docker compose up --build -d`, estas tres UIs permiten ver el sistema en vivo. El camino más corto: corre `./requests.sh` y abre la consola del canal que quieras inspeccionar.
+
+### RabbitMQ Management UI
+
+1. Abre [http://localhost:15672/](http://localhost:15672/) e inicia sesión con `guest` / `guest`.
+2. Ve a **Queues and Streams**.
+3. **`notification.queue`**: cola de trabajo. Con el servicio sano, `Ready` suele estar en `0` (el consumer drena al instante). Si sube, el despacho va atrasado o caído.
+4. **`notification.queue.dlq`**: mensajes irrecuperables (payload que no es UUID, id sin fila en Postgres, etc.). No hay consumidor automático: es estacionamiento a propósito.
+5. Para inspeccionar un mensaje en la DLQ: entra a la cola → **Get messages** → `Ack Mode: Nack requeue false` (o `Ack`) según quieras dejarlo o sacarlo → **Get Message(s)**. El body es el UUID (o el payload envenenado) en texto.
+6. **Exchanges**: `notification.exchange` (topic de entrada) y `notification.dlx` (descarte).
+
+### Mailhog (correos del canal `EMAIL`)
+
+1. Abre [http://localhost:8025/](http://localhost:8025/). No pide login.
+2. Envía una notificación con `"channel": "EMAIL"` (CASO 3 de `./requests.sh` o el ejemplo de Swagger / `requests.http`).
+3. En la bandeja aparece el correo con **From** `noreply@dreadnought.local`, **To**, **Subject** y el cuerpo en texto plano.
+4. Si no llega: revisa `docker compose logs -f notification-service` (SMTP mal cableado o notificación aún `PENDING`/`FAILED` vía GET) y que el contenedor `mailhog` esté `Up`.
+
+Mailhog **no reenvía a Internet**: captura local para desarrollo. El SMTP escucha en `localhost:1025` (desde el host) o `mailhog:1025` (desde la red de Compose).
+
+### Webhook Tester (canal `SERVICE`)
+
+Equivalente a Mailhog para HTTP: recibe el POST del canal `SERVICE` y lo muestra en una UI.
+
+1. Abre [http://localhost:8089/](http://localhost:8089/).
+2. Elige un UUID de sesión (el de los scripts: `11111111-1111-1111-1111-111111111111`) o genera otro.
+3. Envía un POST con `"channel": "SERVICE"` y `recipient` apuntando al webhook:
+    * Desde **fuera** de Docker (curl en tu máquina): `http://localhost:8089/<uuid>`
+    * Desde **dentro** de Compose (`notification-service` → tester): `http://webhook-tester:8080/<uuid>`  
+      Los ejemplos de `requests.sh` / `requests.http` usan esta segunda forma porque el servicio corre en el contenedor.
+4. Con `AUTO_CREATE_SESSIONS=true`, el primer POST crea la sesión sola. Inspecciona en [http://localhost:8089/s/11111111-1111-1111-1111-111111111111](http://localhost:8089/s/11111111-1111-1111-1111-111111111111): ahí ves method, headers y el `body` que envió el servicio.
+5. Si la UI no muestra nada: confirma que `recipient` sea alcanzable **desde el contenedor** (no uses `localhost:8089` como `recipient` cuando la app corre en Compose: `localhost` dentro del contenedor es el propio contenedor, no tu Mac).
 
 ## 🛠️ Stack Tecnológico e Infraestructura
 
@@ -79,13 +162,10 @@ docker exec -it postgres-db psql -U postgres -d notification_db
 
 ### Broker de Mensajería (RabbitMQ)
 
-Para interactuar y monitorear el broker de mensajería asíncrona local levantado a través de Docker Compose, utiliza los siguientes datos de conexión:
-
 *   **Motor**: RabbitMQ (Management Alpine)
 *   **Protocolo AMQP**: `amqp://localhost:5672` (o `rabbitmq` dentro de la red del contenedor)
-*   **Interfaz de Administración (Management UI)**: [http://localhost:15672/](http://localhost:15672/)
-*   **Usuario**: `guest`
-*   **Contraseña**: `guest`
+*   **Management UI**: [http://localhost:15672/](http://localhost:15672/) — usuario `guest` / contraseña `guest`
+*   **Uso de la consola**: ver [Consolas de diagnóstico → RabbitMQ](#rabbitmq-management-ui)
 
 #### Topología y mensajes muertos
 
@@ -102,8 +182,8 @@ Un mensaje que el consumidor no puede procesar nunca (un payload que no es un UU
 > ```bash
 > docker compose down -v && docker compose up --build -d
 > ```
-> Por dos motivos independientes, ambos derivados de que `rabbitmq_data` y `postgres_data` son volúmenes persistentes:
-> *   `notification.queue` se declara con argumentos de descarte, y RabbitMQ rechaza redeclarar una cola durable con argumentos distintos (`PRECONDITION_FAILED`).
+> Por motivos derivados de que `rabbitmq_data` y `postgres_data` son volúmenes persistentes:
+> *   `notification.queue` se declara con argumentos de descarte y `x-max-priority`; RabbitMQ rechaza redeclarar una cola durable con argumentos distintos (`PRECONDITION_FAILED`).
 > *   La migración `V1` incorpora columnas nuevas, así que su checksum cambió y Flyway aborta si detecta que la versión aplicada no coincide con el script.
 >
 > Las pruebas de integración no se ven afectadas: Testcontainers levanta base y broker limpios en cada ejecución.
@@ -113,10 +193,10 @@ Un mensaje que el consumidor no puede procesar nunca (un payload que no es un UU
 Servidor SMTP mock para el canal `EMAIL`. Captura los correos sin reenviarlos a Internet.
 
 *   **SMTP**: `localhost:1025` (o `mailhog` dentro de la red del contenedor)
-*   **Dashboard (UI web)**: [http://localhost:8025/](http://localhost:8025/)
-*   **Auth / TLS**: desactivados en local y Docker
+*   **Dashboard**: [http://localhost:8025/](http://localhost:8025/) — sin auth ni TLS
+*   **Uso de la consola**: ver [Consolas de diagnóstico → Mailhog](#mailhog-correos-del-canal-email)
 
-Tras enviar una notificación con `"channel": "EMAIL"`, abre el dashboard en `http://localhost:8025/` para ver el mensaje capturado. El servicio `notification-service` declara `depends_on: mailhog` para arrancar con el SMTP de prueba disponible.
+El servicio `notification-service` declara `depends_on: mailhog` para arrancar con el SMTP de prueba disponible.
 
 ### Webhooks de prueba (webhook-tester)
 
@@ -125,9 +205,8 @@ Balde HTTP para el canal `SERVICE` ([tarampampam/webhook-tester](https://github.
 *   **UI web**: [http://localhost:8089/](http://localhost:8089/)
 *   **URL de webhook** (host): `http://localhost:8089/<uuid-de-sesión>`
 *   **URL de webhook** (desde `notification-service` en Compose): `http://webhook-tester:8080/<uuid-de-sesión>`
-*   Con `AUTO_CREATE_SESSIONS=true`, el primer POST a un UUID crea la sesión sola. Inspección: `http://localhost:8089/s/<uuid>`.
-
-Sesión de ejemplo usada en `requests.sh` / `requests.http`: `11111111-1111-1111-1111-111111111111`.
+*   Sesión de ejemplo en `requests.sh` / `requests.http`: `11111111-1111-1111-1111-111111111111`
+*   **Uso de la consola**: ver [Consolas de diagnóstico → Webhook Tester](#webhook-tester-canal-service)
 
 ## 🧪 Ejecución de Pruebas
 
@@ -227,6 +306,7 @@ Están separados por dos motivos concretos. Si compartieran un único mapa, quie
 *   Autenticación por API Key para integraciones server-to-server (sin IdP en esta fase).
 *   Persistencia en PostgreSQL (esquema versionado con Flyway) + encolado en RabbitMQ tras el commit de la transacción de aceptación.
 *   Despacho por estrategia/registry de canales (`LOG`, `EMAIL` y `SERVICE` implementados); TX de entrega desacoplada de la aceptación HTTP.
+*   Prioridad de despacho en el broker: cola con `x-max-priority` y mapeo `LOW`/`MEDIUM`/`HIGH` → prioridad AMQP al publicar.
 *   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
 *   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
 *   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
@@ -239,7 +319,7 @@ Resumen ejecutivo. El detalle de alternativas descartadas y justificación está
 *   **Async sin XA / sin Outbox**: se responde `202` tras persistir; la publicación en Rabbit reintenta en background. Si el broker cae de forma prolongada, la notificación puede quedar `FAILED` y requiere reproceso (ver trabajo a futuro).
 *   **Hexágono estricto en dominio**: `domain` sin Spring; `@Transactional` / `@Retryable` / logging estructurado viven en `application`; eventos y registry de canales se publican/resuelven vía puertos de salida.
 *   **`recipient` como URL en `SERVICE`**: el destinatario del webhook es la URL. Evita meter ruteo en `metadata` del cliente y mantiene el polimorfismo del modelo (un solo campo “a quién / a dónde”).
-*   **`priority` se persiste** pero aún no altera el orden de las colas.
+*   **`priority` vía cola prioritaria de RabbitMQ**: una sola `notification.queue` con `x-max-priority=10`. Al publicar, el adaptador mapea `LOW→1`, `MEDIUM→5`, `HIGH→9` en `MessageProperties.priority`. Con backlog, el broker entrega HIGH antes; el consumer no cambia. Se descartó multi-cola por prioridad (más topología y listeners) frente a este cambio acotado al adaptador AMQP. Caveat: la prioridad es relativa mientras hay mensajes ready; un prefetch alto del consumer puede diluir el efecto.
 *   **Flyway + `ddl-auto=validate`**: el esquema solo evoluciona por migraciones versionadas (más disciplina, menos magia de Hibernate).
 *   **API Key vs OAuth2/JWT**: se priorizó Time-to-Market y latencia en un escenario server-to-server. La clave se inyecta por entorno, pero el valor por defecto vive en el repositorio: no hay gestor de secretos en este alcance.
 *   **DLQ sin reproceso automático**: los mensajes irrecuperables quedan estacionados para inspección. No hay reintento con TTL ni parking-lot automatizado; vaciar la cola es una decisión operativa consciente.

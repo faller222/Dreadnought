@@ -27,7 +27,10 @@ public class NotificationService {
 
     public Notification create(Notification notification) {
         Notification savedNotification = repositoryPort.save(notification);
-        eventPublisherPort.publish(new NotificationSavedEvent(savedNotification.getId()));
+        eventPublisherPort.publish(new NotificationSavedEvent(
+                savedNotification.getId(),
+                savedNotification.getPriority()
+        ));
         return savedNotification;
     }
 

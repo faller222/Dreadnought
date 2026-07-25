@@ -62,7 +62,7 @@ public class PublishNotificationApplicationService {
     public void publishWithRetry(NotificationSavedEvent event) {
         log.info("Publicando evento de notificación",
                 kv("notificationId", event.notificationId()));
-        notificationSender.sendNotificationCreated(event.notificationId());
+        notificationSender.sendNotificationCreated(event.notificationId(), event.priority());
     }
 
     @Recover

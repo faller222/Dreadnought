@@ -78,7 +78,7 @@ class PublishNotificationApplicationServiceRetrySuccessIntegrationTest extends A
                     return null;
                 })
                 .when(notificationSender)
-                .sendNotificationCreated(any(UUID.class));
+                .sendNotificationCreated(any(UUID.class), any(Priority.class));
 
         String recipient = "retry-success@test.com";
         long startMillis = System.currentTimeMillis();
@@ -96,7 +96,8 @@ class PublishNotificationApplicationServiceRetrySuccessIntegrationTest extends A
                 .atMost(3, SECONDS)
                 .pollInterval(50, MILLISECONDS)
                 .untilAsserted(() ->
-                        verify(notificationSender, times(3)).sendNotificationCreated(any(UUID.class))
+                        verify(notificationSender, times(3))
+                                .sendNotificationCreated(any(UUID.class), any(Priority.class))
                 );
 
         NotificationEntity entity = notificationJpaRepository.findById(notificationId)

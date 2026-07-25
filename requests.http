@@ -86,7 +86,7 @@ X-API-KEY: {{apiKey}}
 Content-Type: application/json
 
 {
-  "recipient": "http://localhost:8089/{{webhookSession}}",
+  "recipient": "http://webhook-tester:8080/{{webhookSession}}",
   "channel": "SERVICE",
   "subject": "Webhook local",
   "body": "Payload capturado por webhook-tester en Docker.",
