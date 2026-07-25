@@ -34,6 +34,7 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
     *   Swagger UI: `http://localhost:8080/swagger-ui/index.html`
     *   OpenAPI JSON: `http://localhost:8080/v3/api-docs`
     *   Mailhog UI (correos de prueba): [http://localhost:8025/](http://localhost:8025/)
+    *   Webhook Tester UI (canal `SERVICE`): [http://localhost:8089/](http://localhost:8089/)
 
 5.  **Detener el servicio**:
     Para apagar el contenedor y limpiar los recursos asociados:
@@ -117,6 +118,17 @@ Servidor SMTP mock para el canal `EMAIL`. Captura los correos sin reenviarlos a 
 
 Tras enviar una notificación con `"channel": "EMAIL"`, abre el dashboard en `http://localhost:8025/` para ver el mensaje capturado. El servicio `notification-service` declara `depends_on: mailhog` para arrancar con el SMTP de prueba disponible.
 
+### Webhooks de prueba (webhook-tester)
+
+Balde HTTP para el canal `SERVICE` ([tarampampam/webhook-tester](https://github.com/tarampampam/webhook-tester)). Equivalente a Mailhog: recibe el POST, lo muestra en una UI y no requiere implementar un microservicio receptor.
+
+*   **UI web**: [http://localhost:8089/](http://localhost:8089/)
+*   **URL de webhook** (host): `http://localhost:8089/<uuid-de-sesión>`
+*   **URL de webhook** (desde `notification-service` en Compose): `http://webhook-tester:8080/<uuid-de-sesión>`
+*   Con `AUTO_CREATE_SESSIONS=true`, el primer POST a un UUID crea la sesión sola. Inspección: `http://localhost:8089/s/<uuid>`.
+
+Sesión de ejemplo usada en `requests.sh` / `requests.http`: `11111111-1111-1111-1111-111111111111`.
+
 ## 🧪 Ejecución de Pruebas
 
 El proyecto cuenta con una estrategia de pruebas robusta dividida en dos niveles para maximizar tanto la rapidez en el desarrollo como la fiabilidad de la integración con la infraestructura.
@@ -164,6 +176,7 @@ Validan la interacción de los adaptadores con la infraestructura real (PostgreS
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
 *   **RabbitMQ**: usuario `guest` / contraseña `guest` (AMQP `5672`, Management UI `http://localhost:15672/`)
 *   **Mailhog**: dashboard `http://localhost:8025/` (SMTP `1025`)
+*   **Webhook Tester**: dashboard `http://localhost:8089/` (webhooks del canal `SERVICE`)
 *   Swagger UI y `/actuator/health` no exigen API Key; los endpoints de negocio sí (botón **Authorize** en Swagger).
 
 ### Contrato de errores
@@ -182,7 +195,7 @@ Toda respuesta de error usa el mismo esquema, incluidos el 401 del filtro de API
 
 ## API rápida
 
-Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Canales habilitados: `LOG` y `EMAIL` (`SERVICE` se rechaza hasta implementar su procesador).
+Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Canales habilitados: `LOG`, `EMAIL` y `SERVICE`. En `SERVICE`, `recipient` es la URL del webhook y `body` es el payload del HTTP POST.
 
 ```bash
 # Crear (202 + id)
@@ -213,7 +226,7 @@ Están separados por dos motivos concretos. Si compartieran un único mapa, quie
 *   Arquitectura hexagonal: dominio (`domain`) Java puro; casos de uso con TX/retry en `application`; adaptadores web/JPA/Rabbit en el borde.
 *   Autenticación por API Key para integraciones server-to-server (sin IdP en esta fase).
 *   Persistencia en PostgreSQL (esquema versionado con Flyway) + encolado en RabbitMQ tras el commit de la transacción de aceptación.
-*   Despacho por estrategia/registry de canales (`LOG` y `EMAIL` implementados); TX de entrega desacoplada de la aceptación HTTP.
+*   Despacho por estrategia/registry de canales (`LOG`, `EMAIL` y `SERVICE` implementados); TX de entrega desacoplada de la aceptación HTTP.
 *   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
 *   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
 *   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
@@ -225,7 +238,7 @@ Resumen ejecutivo. El detalle de alternativas descartadas y justificación está
 
 *   **Async sin XA / sin Outbox**: se responde `202` tras persistir; la publicación en Rabbit reintenta en background. Si el broker cae de forma prolongada, la notificación puede quedar `FAILED` y requiere reproceso (ver trabajo a futuro).
 *   **Hexágono estricto en dominio**: `domain` sin Spring; `@Transactional` / `@Retryable` / logging estructurado viven en `application`; eventos y registry de canales se publican/resuelven vía puertos de salida.
-*   **Canal `SERVICE` pendiente**: `LOG` y `EMAIL` están habilitados; `SERVICE` se rechaza en validación hasta implementar su procesador.
+*   **`recipient` como URL en `SERVICE`**: el destinatario del webhook es la URL. Evita meter ruteo en `metadata` del cliente y mantiene el polimorfismo del modelo (un solo campo “a quién / a dónde”).
 *   **`priority` se persiste** pero aún no altera el orden de las colas.
 *   **Flyway + `ddl-auto=validate`**: el esquema solo evoluciona por migraciones versionadas (más disciplina, menos magia de Hibernate).
 *   **API Key vs OAuth2/JWT**: se priorizó Time-to-Market y latencia en un escenario server-to-server. La clave se inyecta por entorno, pero el valor por defecto vive en el repositorio: no hay gestor de secretos en este alcance.
@@ -248,7 +261,6 @@ En resumen: se preservaría el hexágono y se reescribirían los adaptadores y e
 
 Funcionalidades fuera del alcance actual del servicio, a evaluar según prioridad de negocio:
 
-*   **Canal SERVICE**: tercer canal de despacho del enunciado (aún sin procesador).
 *   **Job de reproceso de notificaciones `FAILED`**: Scheduler que reintente publicar en RabbitMQ las notificaciones marcadas como `FAILED` por fallo de ingreso al broker (por ejemplo, tras una ventana de indisponibilidad prolongada de RabbitMQ). Es el consumidor natural del índice parcial sobre `status`.
 *   **Gestor de secretos**: la API Key se inyecta por entorno, pero sigue teniendo un valor por defecto en el repositorio. Integrar Vault, AWS Secrets Manager o los secretos del orquestador es lo que la convierte en un secreto de verdad, junto con soporte para rotación y varias claves activas.
 *   **Tratamiento de la cola de mensajes muertos**: alerta sobre profundidad de `notification.queue.dlq` y una herramienta de reinyección selectiva tras corregir la causa raíz, hoy resuelto con inspección manual desde la Management UI.

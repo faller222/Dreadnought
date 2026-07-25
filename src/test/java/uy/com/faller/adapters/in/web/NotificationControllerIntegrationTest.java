@@ -308,32 +308,58 @@ class NotificationControllerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void shouldReturnBadRequestWhenChannelIsNotSupportedYet() {
-        NotificationRequest unsupportedChannelRequest = new NotificationRequest(
-                "john.doe@example.com",
+    void shouldAcceptServiceChannelWhenWebhookRecipientIsProvided() {
+        // URL local inválida a propósito: este test solo afirma la aceptación HTTP (202),
+        // no la entrega. El despacho fallará en background sin depender de Internet.
+        NotificationRequest serviceRequest = new NotificationRequest(
+                "http://127.0.0.1:1/webhook",
                 Channel.SERVICE,
-                "Bienvenida",
-                "Hola John",
+                "Webhook",
+                "Payload de prueba SERVICE",
                 Priority.HIGH,
-                Map.of()
+                Map.of("source", "controller-it")
         );
 
         HttpHeaders headers = new HttpHeaders();
         headers.set("X-API-KEY", apiKey);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        HttpEntity<NotificationRequest> entity = new HttpEntity<>(unsupportedChannelRequest, headers);
+
+        ResponseEntity<NotificationResponse> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                new HttpEntity<>(serviceRequest, headers),
+                NotificationResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().channel()).isEqualTo(Channel.SERVICE);
+        assertThat(response.getBody().status()).isEqualTo(NotificationStatus.PENDING);
+    }
+
+    @Test
+    void shouldReturnBadRequestWhenChannelIsUnknown() {
+        // LOG/EMAIL/SERVICE ya tienen procesador: el fail-fast queda para valores fuera del enum.
+        String unknownChannelJson = """
+                {
+                  "recipient": "john.doe@example.com",
+                  "channel": "PUSH",
+                  "subject": "Registro",
+                  "body": "Canal inexistente en el dominio",
+                  "priority": "HIGH"
+                }
+                """;
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
 
         ResponseEntity<ErrorResponse> response = restTemplate.postForEntity(
                 NOTIFICATIONS_PATH,
-                entity,
+                new HttpEntity<>(unknownChannelJson, headers),
                 ErrorResponse.class
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        ErrorResponse errorResponse = response.getBody();
-        assertThat(errorResponse).isNotNull();
-        assertThat(errorResponse.errors())
-                .anyMatch(err -> err.field().equals("channel")
-                        && err.message().contains("no está soportado"));
+        assertThat(response.getBody()).isNotNull();
     }
 }

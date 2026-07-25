@@ -5,13 +5,15 @@
 # ==============================================================================
 # Este archivo contiene ejemplos prácticos de llamadas cURL para interactuar con
 # el adaptador de entrada REST del servicio de notificaciones.
-# Se detallan casos de éxito (202) para LOG y EMAIL, consulta GET (200/404),
-# error de autenticación (401), canal no soportado (400) y fallos de validación (400).
+# Se detallan casos de éxito (202) para LOG, EMAIL y SERVICE, consulta GET (200/404),
+# error de autenticación (401) y fallos de validación (400).
 # ==============================================================================
 
 # Configuración base de la API
 API_URL="http://localhost:8080/api/v1/notifications"
 API_KEY="dreadnought-secret-key-2026"
+# Sesión fija para webhook-tester (UI: http://localhost:8089/s/<uuid>)
+WEBHOOK_SESSION="11111111-1111-1111-1111-111111111111"
 
 echo "=============================================================================="
 echo "Iniciando pruebas de llamadas cURL al servicio de notificaciones..."
@@ -88,10 +90,51 @@ curl -i -X POST "${API_URL}" \
   }'
 
 # ------------------------------------------------------------------------------
-# CASO 4: Error de Autenticación - Con API Key incorrecta / inválida
+# CASO 4: Envío exitoso por canal SERVICE (webhook HTTP)
+# Expectativa: HTTP 202 Accepted. recipient = URL; body = payload del POST.
+# ------------------------------------------------------------------------------
+echo -e "\n\033[1m[CASO 4] Enviar notificación por canal SERVICE a https://httpbin.org/post...\033[0m\n"
+curl -i -X POST "${API_URL}" \
+  -H "X-API-KEY: ${API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "recipient": "https://httpbin.org/post",
+    "channel": "SERVICE",
+    "subject": "Webhook de prueba",
+    "body": "Hola desde el canal SERVICE: este texto es el cuerpo del HTTP POST.",
+    "priority": "HIGH",
+    "metadata": {
+      "source": "requests.sh",
+      "environment": "local"
+    }
+  }'
+
+# ------------------------------------------------------------------------------
+# CASO 4b: Canal SERVICE hacia webhook-tester local (balde con UI en :8089)
+# Expectativa: HTTP 202. Ver capturas en http://localhost:8089/s/<uuid>
+# Si el servicio corre DENTRO de Compose, usá http://webhook-tester:8080/<uuid>
+# ------------------------------------------------------------------------------
+echo -e "\n\033[1m[CASO 4b] Enviar notificación SERVICE a webhook-tester local...\033[0m\n"
+curl -i -X POST "${API_URL}" \
+  -H "X-API-KEY: ${API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"recipient\": \"http://localhost:8089/${WEBHOOK_SESSION}\",
+    \"channel\": \"SERVICE\",
+    \"subject\": \"Webhook local\",
+    \"body\": \"Payload capturado por webhook-tester en Docker.\",
+    \"priority\": \"MEDIUM\",
+    \"metadata\": {
+      \"source\": \"webhook-tester\",
+      \"environment\": \"local\"
+    }
+  }"
+
+# ------------------------------------------------------------------------------
+# CASO 5: Error de Autenticación - Con API Key incorrecta / inválida
 # Expectativa: HTTP 401 Unauthorized.
 # ------------------------------------------------------------------------------
-echo -e "\n\033[1m[CASO 4] Intentar enviar notificación con una API Key incorrecta...\033[0m\n"
+echo -e "\n\033[1m[CASO 5] Intentar enviar notificación con una API Key incorrecta...\033[0m\n"
 curl -i -X POST "${API_URL}" \
   -H "X-API-KEY: api_key_incorrecta_123" \
   -H "Content-Type: application/json" \
@@ -104,26 +147,26 @@ curl -i -X POST "${API_URL}" \
   }'
 
 # ------------------------------------------------------------------------------
-# CASO 5: Error de Validación - Canal sin procesador implementado (fail-fast)
-# Expectativa: HTTP 400 Bad Request. No se persiste PENDING.
+# CASO 6: Error de Validación - Canal desconocido (fuera del enum)
+# Expectativa: HTTP 400 Bad Request.
 # ------------------------------------------------------------------------------
-echo -e "\n\033[1m[CASO 5] Enviar canal SERVICE aún no soportado...\033[0m\n"
+echo -e "\n\033[1m[CASO 6] Enviar canal PUSH inexistente...\033[0m\n"
 curl -i -X POST "${API_URL}" \
   -H "X-API-KEY: ${API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
     "recipient": "john.doe@example.com",
-    "channel": "SERVICE",
+    "channel": "PUSH",
     "subject": "Registro",
-    "body": "Este canal todavía no tiene procesador.",
+    "body": "Canal inexistente en el dominio.",
     "priority": "HIGH"
   }'
 
 # ------------------------------------------------------------------------------
-# CASO 6: Error de Validación - API Key válida pero payload con campos vacíos/nulos
+# CASO 7: Error de Validación - API Key válida pero payload con campos vacíos/nulos
 # Expectativa: HTTP 400 Bad Request, retornando el listado estructurado de campos fallidos.
 # ------------------------------------------------------------------------------
-echo -e "\n\033[1m[CASO 6] Enviar payload inválido (recipient en blanco, channel nulo, body en blanco)...\033[0m\n"
+echo -e "\n\033[1m[CASO 7] Enviar payload inválido (recipient en blanco, channel nulo, body en blanco)...\033[0m\n"
 curl -i -X POST "${API_URL}" \
   -H "X-API-KEY: ${API_KEY}" \
   -H "Content-Type: application/json" \
