@@ -1,6 +1,8 @@
 package uy.com.faller.config.messaging;
 
 import org.springframework.amqp.core.*;
+import org.springframework.amqp.rabbit.config.ContainerCustomizer;
+import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -91,4 +93,8 @@ public class RabbitMQConfig {
                 .with(DEAD_LETTER_ROUTING_KEY);
     }
 
+    @Bean
+    ContainerCustomizer<SimpleMessageListenerContainer> rabbitListenerObservationCustomizer() {
+        return container -> container.setObservationEnabled(true);
+    }
 }

@@ -1,5 +1,6 @@
 package uy.com.faller.config;
 
+import io.micrometer.context.ContextSnapshotFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -18,6 +19,9 @@ public class AsyncConfig {
         executor.setMaxPoolSize(5);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("notification-event-");
+        executor.setTaskDecorator(
+                runnable -> ContextSnapshotFactory.builder().build().captureAll().wrap(runnable)
+        );
         executor.initialize();
         return executor;
     }

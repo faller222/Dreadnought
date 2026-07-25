@@ -169,3 +169,20 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   `PublishNotificationApplicationServiceRetrySuccessIntegrationTest`: 2 fallos simulados + 3er envío OK; permanece `PENDING`.
 
 ---
+
+## [Commit 10] feat: logs estructurados JSON y observabilidad con Micrometer Tracing
+
+*   **Descripción**: Configuración de logs estructurados en JSON mediante `LogstashEncoder` y observabilidad distribuida con Micrometer Tracing (Brave). El `traceId` y `spanId` se propagan al MDC en peticiones HTTP, hilos `@Async` y mensajes AMQP; el `notificationId` se inyecta explícitamente con `StructuredArguments.kv` en la capa `application` y en los adaptadores de mensajería (el dominio permanece libre de Logstash).
+*   **Decisiones de Diseño**:
+    *   **`spring-boot-starter-actuator` + `micrometer-tracing-bridge-brave`**: Activa la auto-configuración de Spring Boot que registra `Slf4JEventListener` y escribe `traceId`/`spanId` en el MDC. Sin actuator, la dependencia Brave sola no pobla el MDC.
+    *   **`LogstashEncoder` + `StructuredArguments.kv`**: Emisión JSON en consola con campos indexables. `kv("notificationId", ...)` se aplica en `NotificationApplicationService` y en `PublishNotificationApplicationService`, no en `domain.service`. El log de aceptación del controlador pasa también a campos estructurados: nació con interpolación `{}` porque en el Commit 8 todavía no existía la dependencia de Logstash, y quedaba como la única traza de negocio que un indexador no podía filtrar por canal.
+    *   **`ContextSnapshotFactory` en `notificationEventExecutor`**: El pool `@Async` manual no hereda contexto de traza; el `TaskDecorator` propaga el MDC al hilo `notification-event-*`.
+    *   **Observation en RabbitMQ**: `spring.rabbitmq.template/listener.simple.observation-enabled=true` y `ContainerCustomizer` preparan la propagación B3/W3C en publicación y consumo.
+    *   **Sonda de salud accesible sin credenciales**: `/actuator/health` se excluye del filtro de API Key y se declara `permitAll()`. Un endpoint de salud detrás de autenticación no lo puede consultar ningún orquestador: ni un probe de liveness/readiness de Kubernetes, ni un health check de balanceador, ni Docker Compose. No expone detalles (`show-details` queda en su valor por defecto).
+    *   **Healthcheck del propio servicio en Compose**: `notification-service` pasa a declarar su `healthcheck` contra `/actuator/health`. Hasta ahora exigía `condition: service_healthy` a Postgres y RabbitMQ pero nadie verificaba que la aplicación hubiera arrancado; `docker compose ps` ahora lo refleja.
+*   **Trade-off (Trazas técnicas vs. ID de negocio)**:
+    *   **Alternativas evaluadas**: Solo `traceId` de Micrometer vs. inyectar `notificationId` en cada log de negocio.
+    *   **Decisión**: Combinar ambos. Micrometer gestiona la traza técnica; `kv("notificationId", ...)` permite búsqueda directa por entidad aunque el span cambie en el consumer.
+    *   **Justificación**: Soporte y auditoría buscan por ID de notificación, no por traceId. Duplicar el identificador en JSON cuesta una línea por log y elimina ambigüedad en dashboards.
+
+---

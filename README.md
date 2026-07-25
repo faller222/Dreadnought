@@ -30,6 +30,7 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
 4.  **Acceder a la aplicación**:
     La aplicación estará disponible y expuesta en el puerto local `8080`:
     *   API: `http://localhost:8080/api/v1/notifications`
+    *   Health: `http://localhost:8080/actuator/health` (público, sin API Key: es la sonda que consumen los orquestadores)
 
 5.  **Detener el servicio**:
     Para apagar el contenedor y limpiar los recursos asociados:
@@ -183,6 +184,7 @@ Están separados por dos motivos concretos. Si compartieran un único mapa, quie
 *   Persistencia en PostgreSQL + encolado en RabbitMQ tras el commit de la transacción de aceptación.
 *   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
 *   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
+*   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
 
 ## Trade-offs y limitaciones
 

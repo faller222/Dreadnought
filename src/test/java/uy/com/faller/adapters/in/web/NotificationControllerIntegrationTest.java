@@ -300,6 +300,14 @@ class NotificationControllerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void shouldExposeHealthEndpointWithoutApiKeyForOrchestratorProbes() {
+        ResponseEntity<String> response = restTemplate.getForEntity("/actuator/health", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("UP");
+    }
+
+    @Test
     void shouldReturnBadRequestWhenChannelIsNotSupportedYet() {
         NotificationRequest unsupportedChannelRequest = new NotificationRequest(
                 "john.doe@example.com",

@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Filtro de seguridad personalizado para autenticación mediante API Key.
@@ -33,12 +34,20 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     private static final String API_KEY_HEADER = "X-API-KEY";
 
+    /** Sonda de salud: consultable sin credenciales por los orquestadores. */
+    private static final Set<String> PUBLIC_PATHS = Set.of("/actuator/health");
+
     private final byte[] expectedApiKey;
     private final ObjectMapper objectMapper;
 
     public ApiKeyAuthFilter(String expectedApiKey, ObjectMapper objectMapper) {
         this.expectedApiKey = expectedApiKey.getBytes(StandardCharsets.UTF_8);
         this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return PUBLIC_PATHS.contains(request.getRequestURI());
     }
 
     @Override

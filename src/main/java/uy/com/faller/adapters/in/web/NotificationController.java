@@ -11,13 +11,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import uy.com.faller.adapters.in.web.dto.NotificationRequest;
-import uy.com.faller.adapters.logging.PiiMasker;
 import uy.com.faller.adapters.in.web.dto.NotificationResponse;
+import uy.com.faller.adapters.logging.PiiMasker;
 import uy.com.faller.domain.model.Notification;
 import uy.com.faller.ports.in.CreateNotificationUseCase;
 import uy.com.faller.ports.in.GetNotificationUseCase;
 
 import java.util.UUID;
+
+import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
  * Adaptador de entrada (Primary Adapter) REST para la gestión de notificaciones.
@@ -50,8 +52,9 @@ public class NotificationController {
      */
     @PostMapping
     public ResponseEntity<NotificationResponse> sendNotification(@Valid @RequestBody NotificationRequest request) {
-        log.info("Recibida solicitud válida de notificación para el canal: {} hacia el destinatario: {}",
-                request.channel(), PiiMasker.mask(request.recipient()));
+        log.info("Recibida solicitud válida de notificación",
+                kv("channel", request.channel()),
+                kv("recipient", PiiMasker.mask(request.recipient())));
 
         Notification saved = createNotificationUseCase.createNotification(request.toDomain());
         return ResponseEntity.accepted().body(NotificationResponse.from(saved));

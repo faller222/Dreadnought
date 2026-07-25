@@ -20,6 +20,8 @@ import uy.com.faller.ports.out.NotificationRepositoryPort;
 
 import java.time.Instant;
 
+import static net.logstash.logback.argument.StructuredArguments.kv;
+
 /**
  * Capa de aplicación para la publicación del evento: reintentos, asincronía y transacción propia.
  * Se ejecuta solo tras el commit exitoso de la transacción de persistencia.
@@ -59,15 +61,16 @@ public class PublishNotificationApplicationService {
             backoff = @Backoff(delayExpression = "${app.messaging.retry.backoff-ms}")
     )
     public void publishWithRetry(NotificationSavedEvent event) {
-        log.info("Publicando evento de notificación. ID: {}", event.notificationId());
+        log.info("Publicando evento de notificación",
+                kv("notificationId", event.notificationId()));
         notificationSender.sendNotificationCreated(event.notificationId());
     }
 
     @Recover
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recoverFromPublicationFailure(Exception ex, NotificationSavedEvent event) {
-        log.error("Reintentos agotados al publicar el evento. ID: {}. Marcando como FAILED.",
-                event.notificationId(), ex);
+        log.error("Reintentos agotados al publicar el evento. Marcando como FAILED",
+                kv("notificationId", event.notificationId()), ex);
 
         Notification notification = repositoryPort.findById(event.notificationId())
                 .orElseThrow(() -> new IllegalStateException(
