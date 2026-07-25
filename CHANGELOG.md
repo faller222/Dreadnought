@@ -253,3 +253,14 @@ Todos los cambios notables en este proyecto serán documentados en este archivo,
     *   **Compatibilidad Apple Silicon**: se fija `platform: linux/amd64` porque la imagen oficial de Mailhog solo publica amd64; en Mac ARM corre vía emulación.
 
 ---
+
+## [Commit 16] feat: canal EMAIL vía SMTP e IT con Mailhog
+
+*   **Descripción**: Implementación del adaptador de salida `EmailChannelProcessor` (Strategy) usando `JavaMailSender` + `SimpleMailMessage` para despachar el canal `EMAIL` por SMTP (Mailhog en local). Se habilita `EMAIL` en la lista blanca de `@SupportedChannel`. Se actualizan `requests.sh` y `requests.http` (nacidos en Commit 8; GET en Commit 9) con el caso de éxito `EMAIL` y el fail-fast de canal no soportado pasa a `SERVICE`. Se agrega `EmailChannelDispatchIntegrationTest` (espejo de `LogChannelDispatchIntegrationTest`): POST `EMAIL` → consumer → SMTP → estado `SENT`. Mailhog se levanta como `GenericContainer` en `AbstractIntegrationTest` (SMTP `1025` y API HTTP `8025`, `platform: linux/amd64`) y se cablea con `@DynamicPropertySource`. `notification-service` declara `depends_on: mailhog` en Docker Compose. README: tuteo unificado, comando de tests honesto (`mvn test` sin `-Dgroups` fantasma) y nota de arranque con Mailhog.
+*   **Decisiones de Diseño**:
+    *   **`EmailChannelProcessor` + Open/Closed**: Nuevo `@Component` que implementa `NotificationChannelProcessorPort` y declara `supportedChannel() = EMAIL`. El registry lo descubre automáticamente; no se toca el consumer ni el caso de uso de despacho. Las excepciones de SMTP se propagan para que la resiliencia de TX3 (`@Retryable` / `@Recover`) las gestione.
+    *   **`SimpleMailMessage`**: Suficiente para el challenge (texto plano: `recipient`, `subject`, `body`). MIME/HTML queda fuera de alcance. La dirección real se usa para enviar, pero la traza de confirmación registra el destinatario enmascarado con `PiiMasker`.
+    *   **DX local**: extensión de `requests.sh` / `requests.http` (no nacen aquí) con POST EMAIL de éxito.
+    *   **Mailhog en la base de IT**: mismo ciclo de vida singleton que Postgres/Rabbit para no romper el contexto cacheado de Spring. Se expone además su puerto HTTP (`8025`) para poder consultar su API desde las pruebas.
+    *   **Verificación de entrega real, no solo de estado**: el IT afirma contra la API de Mailhog que el correo llegó con su destinatario, asunto y remitente. Que la notificación quede en `SENT` solo prueba que el envío no lanzó excepción; no prueba que el mensaje exista del otro lado.
+    *   **Sin módulo Testcontainers SMTP dedicado**: `GenericContainer` + properties dinámicas; suficiente y alineado al Mailhog de Compose.

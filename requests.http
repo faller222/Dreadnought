@@ -27,7 +27,27 @@ Content-Type: application/json
 }
 
 ### ------------------------------------------------------------------------------
-### 2) GET - Consultar notificación por ID
+### 2) POST - Crear notificación canal EMAIL (SMTP / Mailhog)
+### Expectativa: HTTP 202 Accepted. El correo queda capturado en Mailhog UI :8025
+### ------------------------------------------------------------------------------
+POST {{baseUrl}}/api/v1/notifications
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{
+  "recipient": "jane.doe@example.com",
+  "channel": "EMAIL",
+  "subject": "Bienvenida por email",
+  "body": "Hola Jane, este mensaje fue despachado por el canal EMAIL vía SMTP.",
+  "priority": "MEDIUM",
+  "metadata": {
+    "campaign": "welcome",
+    "environment": "local"
+  }
+}
+
+### ------------------------------------------------------------------------------
+### 3) GET - Consultar notificación por ID
 ### Reemplazar @notificationId con el UUID devuelto por el POST (202).
 ### Expectativa: HTTP 200 con el recurso, o HTTP 404 si no existe.
 ### ------------------------------------------------------------------------------
@@ -35,22 +55,7 @@ GET {{baseUrl}}/api/v1/notifications/{{notificationId}}
 X-API-KEY: {{apiKey}}
 
 ### ------------------------------------------------------------------------------
-### 3) POST - Sin API Key
-### Expectativa: HTTP 401 Unauthorized
-### ------------------------------------------------------------------------------
-POST {{baseUrl}}/api/v1/notifications
-Content-Type: application/json
-
-{
-  "recipient": "john.doe@example.com",
-  "channel": "LOG",
-  "subject": "Intento fallido",
-  "body": "Sin API Key.",
-  "priority": "MEDIUM"
-}
-
-### ------------------------------------------------------------------------------
-### 4) POST - Canal EMAIL aún no soportado
+### 4) POST - Canal SERVICE aún no soportado
 ### Expectativa: HTTP 400 Bad Request
 ### ------------------------------------------------------------------------------
 POST {{baseUrl}}/api/v1/notifications
@@ -59,7 +64,7 @@ Content-Type: application/json
 
 {
   "recipient": "john.doe@example.com",
-  "channel": "EMAIL",
+  "channel": "SERVICE",
   "subject": "Registro",
   "body": "Este canal todavía no tiene procesador.",
   "priority": "HIGH"

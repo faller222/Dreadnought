@@ -30,6 +30,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      mailhog:
+        condition: service_started
 
   postgres-db:
     image: postgres:16-alpine

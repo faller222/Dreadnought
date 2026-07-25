@@ -5,9 +5,8 @@
 # ==============================================================================
 # Este archivo contiene ejemplos prácticos de llamadas cURL para interactuar con
 # el adaptador de entrada REST del servicio de notificaciones.
-# Se detallan casos de éxito (202), consulta GET (200/404), error de autenticación (401),
-# canal no soportado (400) y fallos de validación (400). Por ahora solo el canal LOG
-# está implementado.
+# Se detallan casos de éxito (202) para LOG y EMAIL, consulta GET (200/404),
+# error de autenticación (401), canal no soportado (400) y fallos de validación (400).
 # ==============================================================================
 
 # Configuración base de la API
@@ -69,10 +68,30 @@ curl -i -X POST "${API_URL}" \
   }'
 
 # ------------------------------------------------------------------------------
-# CASO 3: Error de Autenticación - Con API Key incorrecta / inválida
+# CASO 3: Envío exitoso por canal EMAIL (SMTP / Mailhog)
+# Expectativa: HTTP 202 Accepted. El mensaje queda capturado en Mailhog (UI :8025).
+# ------------------------------------------------------------------------------
+echo -e "\n\033[1m[CASO 3] Enviar notificación válida por canal EMAIL a dirección ficticia...\033[0m\n"
+curl -i -X POST "${API_URL}" \
+  -H "X-API-KEY: ${API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "recipient": "jane.doe@example.com",
+    "channel": "EMAIL",
+    "subject": "Bienvenida por email",
+    "body": "Hola Jane, este mensaje fue despachado por el canal EMAIL vía SMTP.",
+    "priority": "MEDIUM",
+    "metadata": {
+      "campaign": "welcome",
+      "environment": "local"
+    }
+  }'
+
+# ------------------------------------------------------------------------------
+# CASO 4: Error de Autenticación - Con API Key incorrecta / inválida
 # Expectativa: HTTP 401 Unauthorized.
 # ------------------------------------------------------------------------------
-echo -e "\n\033[1m[CASO 3] Intentar enviar notificación con una API Key incorrecta...\033[0m\n"
+echo -e "\n\033[1m[CASO 4] Intentar enviar notificación con una API Key incorrecta...\033[0m\n"
 curl -i -X POST "${API_URL}" \
   -H "X-API-KEY: api_key_incorrecta_123" \
   -H "Content-Type: application/json" \
@@ -85,26 +104,26 @@ curl -i -X POST "${API_URL}" \
   }'
 
 # ------------------------------------------------------------------------------
-# CASO 4: Error de Validación - Canal sin procesador implementado (fail-fast)
+# CASO 5: Error de Validación - Canal sin procesador implementado (fail-fast)
 # Expectativa: HTTP 400 Bad Request. No se persiste PENDING.
 # ------------------------------------------------------------------------------
-echo -e "\n\033[1m[CASO 4] Enviar canal EMAIL aún no soportado...\033[0m\n"
+echo -e "\n\033[1m[CASO 5] Enviar canal SERVICE aún no soportado...\033[0m\n"
 curl -i -X POST "${API_URL}" \
   -H "X-API-KEY: ${API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
     "recipient": "john.doe@example.com",
-    "channel": "EMAIL",
+    "channel": "SERVICE",
     "subject": "Registro",
     "body": "Este canal todavía no tiene procesador.",
     "priority": "HIGH"
   }'
 
 # ------------------------------------------------------------------------------
-# CASO 5: Error de Validación - API Key válida pero payload con campos vacíos/nulos
+# CASO 6: Error de Validación - API Key válida pero payload con campos vacíos/nulos
 # Expectativa: HTTP 400 Bad Request, retornando el listado estructurado de campos fallidos.
 # ------------------------------------------------------------------------------
-echo -e "\n\033[1m[CASO 5] Enviar payload inválido (recipient en blanco, channel nulo, body en blanco)...\033[0m\n"
+echo -e "\n\033[1m[CASO 6] Enviar payload inválido (recipient en blanco, channel nulo, body en blanco)...\033[0m\n"
 curl -i -X POST "${API_URL}" \
   -H "X-API-KEY: ${API_KEY}" \
   -H "Content-Type: application/json" \

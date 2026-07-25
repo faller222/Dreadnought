@@ -33,6 +33,7 @@ Para compilar y levantar la aplicación en una máquina limpia sin necesidad de 
     *   Health: `http://localhost:8080/actuator/health` (público, sin API Key: es la sonda que consumen los orquestadores)
     *   Swagger UI: `http://localhost:8080/swagger-ui/index.html`
     *   OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+    *   Mailhog UI (correos de prueba): [http://localhost:8025/](http://localhost:8025/)
 
 5.  **Detener el servicio**:
     Para apagar el contenedor y limpiar los recursos asociados:
@@ -94,7 +95,7 @@ Para interactuar y monitorear el broker de mensajería asíncrona local levantad
 | Exchange de descarte | `notification.dlx` | Directo, destino de los mensajes rechazados |
 | Cola de descarte | `notification.queue.dlq` | Estacionamiento, sin consumidor |
 
-Un mensaje que el consumidor no puede procesar nunca se descarta hacia `notification.dlx` y queda estacionado en `notification.queue.dlq` para inspección manual.
+Un mensaje que el consumidor no puede procesar nunca (un payload que no es un UUID, o un identificador cuya fila ya no existe en la base) no vuelve a la cola: se descarta hacia `notification.dlx` y queda estacionado en `notification.queue.dlq` para inspección manual desde la Management UI. Nadie drena esa cola de forma automática, a propósito: reinyectar un mensaje que ya se sabe que va a fallar solo reproduce el problema.
 
 > **Al actualizar un entorno ya existente hay que arrancar con volúmenes limpios**:
 > ```bash
@@ -105,6 +106,16 @@ Un mensaje que el consumidor no puede procesar nunca se descarta hacia `notifica
 > *   La migración `V1` incorpora columnas nuevas, así que su checksum cambió y Flyway aborta si detecta que la versión aplicada no coincide con el script.
 >
 > Las pruebas de integración no se ven afectadas: Testcontainers levanta base y broker limpios en cada ejecución.
+
+### SMTP de prueba (Mailhog)
+
+Servidor SMTP mock para el canal `EMAIL`. Captura los correos sin reenviarlos a Internet.
+
+*   **SMTP**: `localhost:1025` (o `mailhog` dentro de la red del contenedor)
+*   **Dashboard (UI web)**: [http://localhost:8025/](http://localhost:8025/)
+*   **Auth / TLS**: desactivados en local y Docker
+
+Tras enviar una notificación con `"channel": "EMAIL"`, abre el dashboard en `http://localhost:8025/` para ver el mensaje capturado. El servicio `notification-service` declara `depends_on: mailhog` para arrancar con el SMTP de prueba disponible.
 
 ## 🧪 Ejecución de Pruebas
 
@@ -119,13 +130,11 @@ Están enfocadas en validar las reglas de negocio en el core del dominio en aisl
   ```
 
 ### 2. Pruebas de Integración
-Validan la interacción de los adaptadores con la infraestructura real de persistencia y mensajería (PostgreSQL y RabbitMQ).
-* **Características**: Utilizan **Testcontainers** para levantar instancias de contenedores reales y efímeros durante la suite de pruebas. El framework gestiona automáticamente la configuración mediante la anotación `@ServiceConnection` (Spring Boot 3.1+).
+Validan la interacción de los adaptadores con la infraestructura real (PostgreSQL, RabbitMQ y Mailhog vía Testcontainers).
+* **Características**: Contenedores reales y efímeros. Postgres/RabbitMQ usan `@ServiceConnection`; Mailhog se cablea con `@DynamicPropertySource` (SMTP).
 * **Precondición**: Requiere tener el **Daemon de Docker** corriendo en la máquina local o entorno de CI.
-* **Comando para ejecutarlas**:
+* **Comando para ejecutarlas** (unitarias e integración en la misma suite):
   ```bash
-  mvn test -Dgroups="integration" # Si se categorizan por tags o se ejecutan por separado
-  # O simplemente ejecuta toda la suite incluyendo unitarias e integración:
   mvn test
   ```
 * **Uso de la Clase Base**: Para crear una nueva prueba de integración, basta con heredar de la clase base `AbstractIntegrationTest`:
@@ -138,7 +147,7 @@ Validan la interacción de los adaptadores con la infraestructura real de persis
   class MiServicioIntegrationTest extends AbstractIntegrationTest {
       @Test
       void probarFlujoCompleto() {
-          // PostgreSQL y RabbitMQ ya están listos y conectados automáticamente
+          // PostgreSQL, RabbitMQ y Mailhog ya están listos
       }
   }
   ```
@@ -154,6 +163,7 @@ Validan la interacción de los adaptadores con la infraestructura real de persis
 *   Script de ejemplo: `./requests.sh` (casos 202 / 401 / 400 / GET de estado)
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
 *   **RabbitMQ**: usuario `guest` / contraseña `guest` (AMQP `5672`, Management UI `http://localhost:15672/`)
+*   **Mailhog**: dashboard `http://localhost:8025/` (SMTP `1025`)
 *   Swagger UI y `/actuator/health` no exigen API Key; los endpoints de negocio sí (botón **Authorize** en Swagger).
 
 ### Contrato de errores
@@ -172,7 +182,7 @@ Toda respuesta de error usa el mismo esquema, incluidos el 401 del filtro de API
 
 ## API rápida
 
-Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Por ahora solo el canal `LOG` está habilitado en el ingreso; el consumer despacha por log estructurado JSON.
+Aceptación asíncrona (`POST`) y consulta de estado (`GET`). Canales habilitados: `LOG` y `EMAIL` (`SERVICE` se rechaza hasta implementar su procesador).
 
 ```bash
 # Crear (202 + id)
@@ -196,14 +206,16 @@ curl -s "http://localhost:8080/api/v1/notifications/<notificationId>" \
 
 El campo `metadata` del payload es del cliente y solo del cliente: se persiste tal cual y se devuelve tal cual en el `GET`. El rastro de auditoría del sistema (causa e instante de un fallo de despacho) vive en una columna aparte, `audit_metadata`, y **no** se expone por la API.
 
-Están separados por dos motivos concretos. Si compartieran un único mapa, quien consume la API podría enviar las mismas claves que usa el sistema y falsificar el rastro de auditoría; y el mensaje de la excepción interna que causó el fallo viajaría de vuelta en la respuesta HTTP, filtrando detalles de infraestructura a quien no tiene por qué verlos.
+Están separados por dos motivos concretos. Si compartieran un único mapa, quien consume la API podría enviar las mismas claves que usa el sistema y falsificar el rastro de auditoría; y el mensaje de la excepción interna que causó el fallo viajaría de vuelta en la respuesta HTTP, filtrando detalles de infraestructura a quien no tiene por qué verlos. Para diagnosticar un `FAILED` se consulta la base o los logs, que es donde corresponde.
 
 ## Decisiones de diseño (resumen)
 
 *   Arquitectura hexagonal: dominio (`domain`) Java puro; casos de uso con TX/retry en `application`; adaptadores web/JPA/Rabbit en el borde.
 *   Autenticación por API Key para integraciones server-to-server (sin IdP en esta fase).
 *   Persistencia en PostgreSQL (esquema versionado con Flyway) + encolado en RabbitMQ tras el commit de la transacción de aceptación.
-*   Despacho por estrategia/registry de canales (`LOG` implementado); TX de entrega desacoplada de la aceptación HTTP.
+*   Despacho por estrategia/registry de canales (`LOG` y `EMAIL` implementados); TX de entrega desacoplada de la aceptación HTTP.
+*   Mensajes irrecuperables descartados a `notification.queue.dlq` en lugar de reencolados, para que un mensaje envenenado no genere un bucle infinito de consumo.
+*   Auditoría en la propia fila: `created_at` / `updated_at` y el rastro del fallo en `audit_metadata`, separado de los metadatos del cliente.
 *   Observabilidad: logs JSON + `traceId`/`spanId` (Micrometer Tracing) y `notificationId` en logs de negocio; los destinatarios se enmascaran antes de llegar a las trazas.
 *   Documentación viva OpenAPI 3 / Swagger UI.
 
@@ -213,12 +225,12 @@ Resumen ejecutivo. El detalle de alternativas descartadas y justificación está
 
 *   **Async sin XA / sin Outbox**: se responde `202` tras persistir; la publicación en Rabbit reintenta en background. Si el broker cae de forma prolongada, la notificación puede quedar `FAILED` y requiere reproceso (ver trabajo a futuro).
 *   **Hexágono estricto en dominio**: `domain` sin Spring; `@Transactional` / `@Retryable` / logging estructurado viven en `application`; eventos y registry de canales se publican/resuelven vía puertos de salida.
-*   **Un solo canal de despacho (`LOG`)**: `EMAIL` y `SERVICE` se rechazan en validación hasta implementar sus procesadores.
+*   **Canal `SERVICE` pendiente**: `LOG` y `EMAIL` están habilitados; `SERVICE` se rechaza en validación hasta implementar su procesador.
 *   **`priority` se persiste** pero aún no altera el orden de las colas.
-*   **DLQ sin reproceso automático**: los mensajes irrecuperables quedan estacionados para inspección. No hay reintento con TTL ni parking-lot automatizado; vaciar la cola es una decisión operativa consciente.
-*   **Índice parcial sin consumidor en el código**: `(status, created_at) WHERE status <> 'SENT'` existe para el triaje operativo de lo no entregado. Ninguna consulta de la aplicación lo usa hoy.
 *   **Flyway + `ddl-auto=validate`**: el esquema solo evoluciona por migraciones versionadas (más disciplina, menos magia de Hibernate).
 *   **API Key vs OAuth2/JWT**: se priorizó Time-to-Market y latencia en un escenario server-to-server. La clave se inyecta por entorno, pero el valor por defecto vive en el repositorio: no hay gestor de secretos en este alcance.
+*   **DLQ sin reproceso automático**: los mensajes irrecuperables quedan estacionados para inspección. No hay reintento con TTL ni parking-lot automatizado; vaciar la cola es una decisión operativa consciente.
+*   **Índice parcial sin consumidor en el código**: `(status, created_at) WHERE status <> 'SENT'` existe para el triaje operativo de lo no entregado. Ninguna consulta de la aplicación lo usa hoy.
 
 ## Consideración sobre Jakarta EE
 
@@ -236,7 +248,7 @@ En resumen: se preservaría el hexágono y se reescribirían los adaptadores y e
 
 Funcionalidades fuera del alcance actual del servicio, a evaluar según prioridad de negocio:
 
-*   **Canal EMAIL** (y/o SERVICE): segundo canal de despacho exigido por el enunciado, con SMTP de prueba (p. ej. Mailhog).
+*   **Canal SERVICE**: tercer canal de despacho del enunciado (aún sin procesador).
 *   **Job de reproceso de notificaciones `FAILED`**: Scheduler que reintente publicar en RabbitMQ las notificaciones marcadas como `FAILED` por fallo de ingreso al broker (por ejemplo, tras una ventana de indisponibilidad prolongada de RabbitMQ). Es el consumidor natural del índice parcial sobre `status`.
 *   **Gestor de secretos**: la API Key se inyecta por entorno, pero sigue teniendo un valor por defecto en el repositorio. Integrar Vault, AWS Secrets Manager o los secretos del orquestador es lo que la convierte en un secreto de verdad, junto con soporte para rotación y varias claves activas.
 *   **Tratamiento de la cola de mensajes muertos**: alerta sobre profundidad de `notification.queue.dlq` y una herramienta de reinyección selectiva tras corregir la causa raíz, hoy resuelto con inspección manual desde la Management UI.
