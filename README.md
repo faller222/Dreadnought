@@ -121,6 +121,12 @@ Validan la interacción de los adaptadores con la infraestructura real de persis
 
 ## Credenciales de prueba
 
+*   **API Key** (header `X-API-KEY`): `dreadnought-secret-key-2026`
+    *   Se puede sobreescribir por entorno con la variable `APP_SECURITY_API_KEY`, sin recompilar ni tocar la imagen:
+      ```bash
+      APP_SECURITY_API_KEY=mi-clave docker compose up -d
+      ```
+    *   El valor por defecto existe solo para poder levantar el proyecto sin configuración previa. Está en el repositorio, así que hay que decirlo sin adornos: **no es un secreto protegido**, y en un despliegue real la clave se inyecta desde el entorno o desde un gestor de secretos.
+*   Script de ejemplo: `./requests.sh` (casos 202 / 401 / 400)
 *   **PostgreSQL**: usuario `postgres` / contraseña `postgres` (base `notification_db`, puerto `5432`)
 *   **RabbitMQ**: usuario `guest` / contraseña `guest` (AMQP `5672`, Management UI `http://localhost:15672/`)
-*   Pendiente: API Key (se documenta al incorporar la capa REST).

@@ -1,0 +1,251 @@
+package uy.com.faller.adapters.in.web;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.*;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import uy.com.faller.adapters.in.web.dto.NotificationRequest;
+import uy.com.faller.config.AbstractIntegrationTest;
+import uy.com.faller.config.exception.ErrorResponse;
+import uy.com.faller.domain.model.Channel;
+import uy.com.faller.domain.model.Priority;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Pruebas de integración para {@link NotificationController}.
+ * Extiende de {@link AbstractIntegrationTest} para asegurar la inicialización de la infraestructura
+ * real con Testcontainers (PostgreSQL y RabbitMQ) y hereda la configuración del puerto web aleatorio.
+ */
+class NotificationControllerIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @Value("${app.security.api-key}")
+    private String apiKey;
+
+    private static final String NOTIFICATIONS_PATH = "/api/v1/notifications";
+
+    @BeforeEach
+    void setUp() {
+        restTemplate.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+    }
+
+    @Test
+    void shouldAcceptNotificationRequestWhenApiKeyIsValidAndPayloadIsCorrect() {
+        // Given
+        NotificationRequest validRequest = new NotificationRequest(
+                "john.doe@example.com",
+                Channel.LOG,
+                "Bienvenida",
+                "Hola John, tu registro fue exitoso.",
+                Priority.HIGH,
+                Map.of("userId", "12345")
+        );
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<NotificationRequest> entity = new HttpEntity<>(validRequest, headers);
+
+        // When
+        ResponseEntity<Void> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                entity,
+                Void.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenApiKeyIsMissing() {
+        // Given
+        NotificationRequest request = new NotificationRequest(
+                "john.doe@example.com",
+                Channel.LOG,
+                "Bienvenida",
+                "Cuerpo",
+                Priority.MEDIUM,
+                Map.of()
+        );
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<NotificationRequest> entity = new HttpEntity<>(request, headers);
+
+        // When
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                entity,
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).contains("API Key inválida o ausente en el header X-API-KEY");
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenApiKeyIsInvalid() {
+        // Given
+        NotificationRequest request = new NotificationRequest(
+                "john.doe@example.com",
+                Channel.LOG,
+                "Bienvenida",
+                "Cuerpo",
+                Priority.MEDIUM,
+                Map.of()
+        );
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", "wrong-api-key");
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<NotificationRequest> entity = new HttpEntity<>(request, headers);
+
+        // When
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                entity,
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).contains("API Key inválida o ausente en el header X-API-KEY");
+    }
+
+    @Test
+    void shouldReturnBadRequestWhenPayloadIsInvalid() {
+        // Given - Payload inválido con destinatario vacío y canal nulo
+        NotificationRequest invalidRequest = new NotificationRequest(
+                "   ", // recipient en blanco
+                null,  // channel nulo
+                "Asunto",
+                "   ", // body en blanco
+                Priority.LOW,
+                null
+        );
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<NotificationRequest> entity = new HttpEntity<>(invalidRequest, headers);
+
+        // When
+        ResponseEntity<ErrorResponse> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                entity,
+                ErrorResponse.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        ErrorResponse errorResponse = response.getBody();
+        assertThat(errorResponse).isNotNull();
+        assertThat(errorResponse.status()).isEqualTo(400);
+        assertThat(errorResponse.message()).isEqualTo("La validación del payload ha fallado");
+        assertThat(errorResponse.errors()).isNotEmpty();
+
+        // Verificar detalles específicos de los campos fallidos
+        assertThat(errorResponse.errors())
+                .anyMatch(err -> err.field().equals("recipient") && err.message().contains("destinatario"))
+                .anyMatch(err -> err.field().equals("channel") && err.message().contains("canal"))
+                .anyMatch(err -> err.field().equals("body") && err.message().contains("cuerpo"));
+    }
+
+    @Test
+    void shouldReturnStructuredBadRequestWhenChannelValueDoesNotExist() {
+        // El valor no mapea a ningún literal del enum, así que falla en la deserialización,
+        // antes de llegar a Bean Validation. Aun así debe respetarse el contrato de error.
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        String payloadWithUnknownChannel = """
+                {"recipient":"john.doe@example.com","channel":"SMS","subject":"Asunto","body":"Cuerpo"}
+                """;
+
+        ResponseEntity<ErrorResponse> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                new HttpEntity<>(payloadWithUnknownChannel, headers),
+                ErrorResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(400);
+    }
+
+    @Test
+    void shouldReturnStructuredBadRequestWhenBodyIsNotValidJson() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        ResponseEntity<ErrorResponse> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                new HttpEntity<>("{\"recipient\":", headers),
+                ErrorResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(400);
+    }
+
+    @Test
+    void shouldReturnUnauthorizedUsingTheSameErrorContractAsTheRestOfTheApi() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        ResponseEntity<ErrorResponse> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                new HttpEntity<>("{}", headers),
+                ErrorResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(401);
+        assertThat(response.getBody().timestamp()).isNotNull();
+        assertThat(response.getBody().message()).contains("API Key inválida o ausente");
+    }
+
+    @Test
+    void shouldReturnBadRequestWhenChannelIsNotSupportedYet() {
+        NotificationRequest unsupportedChannelRequest = new NotificationRequest(
+                "john.doe@example.com",
+                Channel.EMAIL,
+                "Bienvenida",
+                "Hola John",
+                Priority.HIGH,
+                Map.of()
+        );
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<NotificationRequest> entity = new HttpEntity<>(unsupportedChannelRequest, headers);
+
+        ResponseEntity<ErrorResponse> response = restTemplate.postForEntity(
+                NOTIFICATIONS_PATH,
+                entity,
+                ErrorResponse.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        ErrorResponse errorResponse = response.getBody();
+        assertThat(errorResponse).isNotNull();
+        assertThat(errorResponse.errors())
+                .anyMatch(err -> err.field().equals("channel")
+                        && err.message().contains("no está soportado"));
+    }
+}

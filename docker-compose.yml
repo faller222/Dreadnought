@@ -9,6 +9,9 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=docker
       - JAVA_OPTS=-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom
+      # Secreto inyectado por entorno, con un valor de desarrollo como respaldo para no romper
+      # el arranque en limpio. En un despliegue real se define en el entorno o en un gestor de secretos.
+      - APP_SECURITY_API_KEY=${APP_SECURITY_API_KEY:-dreadnought-secret-key-2026}
     deploy:
       resources:
         limits:

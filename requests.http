@@ -1,0 +1,57 @@
+### ==============================================================================
+### Dreadnought Notification Service - IntelliJ HTTP Client
+### ==============================================================================
+### Variables de entorno locales (ajustar API Key si se redefine en application.properties)
+@baseUrl = http://localhost:8080
+@apiKey = dreadnought-secret-key-2026
+
+### ------------------------------------------------------------------------------
+### 1) POST - Crear notificación canal LOG
+### Expectativa: HTTP 202 Accepted
+### ------------------------------------------------------------------------------
+POST {{baseUrl}}/api/v1/notifications
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{
+  "recipient": "john.doe@example.com",
+  "channel": "LOG",
+  "subject": "Registro Exitoso",
+  "body": "Hola John, tu cuenta ha sido creada con éxito en el sistema.",
+  "priority": "HIGH",
+  "metadata": {
+    "userId": "98765",
+    "environment": "local"
+  }
+}
+
+### ------------------------------------------------------------------------------
+### 2) POST - Sin API Key
+### Expectativa: HTTP 401 Unauthorized
+### ------------------------------------------------------------------------------
+POST {{baseUrl}}/api/v1/notifications
+Content-Type: application/json
+
+{
+  "recipient": "john.doe@example.com",
+  "channel": "LOG",
+  "subject": "Intento fallido",
+  "body": "Sin API Key.",
+  "priority": "MEDIUM"
+}
+
+### ------------------------------------------------------------------------------
+### 3) POST - Canal EMAIL aún no soportado
+### Expectativa: HTTP 400 Bad Request
+### ------------------------------------------------------------------------------
+POST {{baseUrl}}/api/v1/notifications
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{
+  "recipient": "john.doe@example.com",
+  "channel": "EMAIL",
+  "subject": "Registro",
+  "body": "Este canal todavía no tiene procesador.",
+  "priority": "HIGH"
+}
